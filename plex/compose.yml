@@ -1,0 +1,109 @@
+# Plex Media Server, from the official image.
+#
+# Before the first `holo docker up`:
+#   1. Set uid, gid and timezone with `holo config set`. Plex reads your media
+#      as that user.
+[% if expose == "caddy" %]
+#   2. Set public_domain, and set up Caddy: see the Caddy page of holo's docs.
+#      Plex gets the address https://[[ name ]].<public_domain>.
+[% if direct_port %]
+#      Also set public_ip, and allow TCP 32400 to this host. Docker opens
+#      published ports past ufw and firewalld.
+[% endif %]
+[% else %]
+#   2. Set lan_ip. Only that address of this host gets port 32400.
+[% endif %]
+#   3. Get a claim token from https://www.plex.tv/claim, and run
+#      `holo env set PLEX_CLAIM`. It links the server to your Plex account.
+#      It works for 4 minutes, so run `holo docker up` right after.
+#
+# Once the server is in your account:
+#   - Run `holo env unset PLEX_CLAIM`. Plex does not need the token again.
+#   - Leave Settings > Remote Access off. Plex already knows its address from
+#     ADVERTISE_IP below.
+#
+# This file opens no port for DLNA or for finding the server on the LAN.
+services:
+  "[[ name ]]":
+[% if channel == "beta" %]
+    # Installs the newest beta each time the container starts.
+    image: "plexinc/pms-docker:beta"
+[% else %]
+    image: "plexinc/pms-docker:latest"
+[% endif %]
+    container_name: "[[ name ]]"
+    # Plex shows this as the name of the server until you change it.
+    hostname: "[[ name ]]"
+    restart: unless-stopped
+    environment:
+      TZ: "${HOLO_TIMEZONE:?run holo config set timezone <zone>}"
+      # The image starts as root, and runs Plex as this user.
+      PLEX_UID: "${HOLO_UID:?run holo config set uid <uid>}"
+      PLEX_GID: "${HOLO_GID:?run holo config set gid <gid>}"
+      PLEX_CLAIM: "${PLEX_CLAIM:-}"
+      # The addresses that Plex gives to your apps. They replace "Custom
+      # server access URLs" in Settings > Network.
+[% if expose == "lan" %]
+      ADVERTISE_IP: "http://${HOLO_LAN_IP:?run holo config set lan_ip <address>}:32400"
+[% elif direct_port %]
+      ADVERTISE_IP: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}:443,http://${HOLO_PUBLIC_IP:?run holo config set public_ip <address>}:32400"
+[% else %]
+      ADVERTISE_IP: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}:443"
+[% endif %]
+[% if expose == "lan" %]
+    ports:
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:32400:32400"
+[% elif direct_port %]
+    ports:
+      - "32400:32400"
+[% endif %]
+[% if gpu %]
+    devices:
+      - "/dev/dri:/dev/dri"
+[% endif %]
+    volumes:
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/config"
+        target: /config
+[% if transcode == "disk" %]
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/transcode"
+        target: /transcode
+[% endif %]
+      # Your media has the same path in Plex as on the host. With rslave, Plex
+      # also sees a drive that you mount below this folder later.
+[% if read_only %]
+      # Such a later mount is writable for Plex, unless it is read-only on the
+      # host. Restart Plex to make it read-only.
+[% endif %]
+      - type: bind
+        source: "[[ media ]]"
+        target: "[[ media ]]"
+        read_only: [[ read_only ]]
+        bind:
+          propagation: rslave
+[% if transcode == "memory" %]
+    tmpfs:
+      - "/transcode"
+[% endif %]
+    # The check of the image, with more time. The first start and the start
+    # after an update can take minutes, and autoheal must not restart Plex then.
+    healthcheck:
+      test: ["CMD", "/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15m
+    labels:
+[% if expose == "caddy" %]
+      holo.ingress: direct
+      holo.port: "32400"
+[% endif %]
+      holo.check.user: "false"
+      # Plex makes these files again.
+      holo.backup.exclude: |
+        /transcode/
+        /config/Library/Application Support/Plex Media Server/Cache/
+        /config/Library/Application Support/Plex Media Server/Crash Reports/
+        /config/Library/Application Support/Plex Media Server/Logs/
+        /config/Library/Application Support/Plex Media Server/Updates/

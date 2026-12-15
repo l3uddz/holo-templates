@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  # The first commit of holo with `holo docker templates check`. Use a
+  # released binary once a holo release has that command.
+  HOLO_REV: 8228c91fbc923d654c5b05e1396c38cd7f0142d4
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: cargo +stable install --locked --debug --git https://github.com/l3uddz/holo --rev "$HOLO_REV" holo
+      - run: holo docker templates check .
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      # Creating the release needs write access.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tar -czf holo-templates.tar.gz */ && sha256sum holo-templates.tar.gz > SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" holo-templates.tar.gz SHA256SUMS
+          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME"
+          --generate-notes --verify-tag

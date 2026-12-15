@@ -1,0 +1,55 @@
+description = "Plex Media Server"
+
+[[questions]]
+name = "channel"
+ask = "Which version of Plex do you want?"
+type = "choice"
+choices = [
+  { value = "stable", label = "The public version" },
+  { value = "beta", label = "The beta version, which needs Plex Pass" },
+]
+default = "stable"
+
+[[questions]]
+name = "expose"
+ask = "How do you want to reach Plex?"
+type = "choice"
+choices = [
+  { value = "lan", label = "Only on my LAN, on port 32400" },
+  { value = "caddy", label = "From the internet, through Caddy with HTTPS" },
+]
+
+[[questions]]
+name = "direct_port"
+ask = "Also open port 32400 to the internet?"
+type = "yes-no"
+default = false
+when = { expose = "caddy" }
+
+[[questions]]
+name = "media"
+ask = "Which folder of the host holds your media?"
+type = "text"
+default = "/mnt"
+
+[[questions]]
+name = "read_only"
+ask = "Mount your media read-only?"
+type = "yes-no"
+default = true
+
+[[questions]]
+name = "gpu"
+ask = "Use the GPU of the host to convert video (/dev/dri)?"
+type = "yes-no"
+default = false
+
+[[questions]]
+name = "transcode"
+ask = "Where do temporary video files go?"
+type = "choice"
+choices = [
+  { value = "disk", label = "On disk, in the data folder" },
+  { value = "memory", label = "In memory, up to half of it" },
+]
+default = "disk"
