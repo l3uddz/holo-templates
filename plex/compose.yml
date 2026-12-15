@@ -35,6 +35,8 @@ services:
     # Plex shows this as the name of the server until you change it.
     hostname: "[[ name ]]"
     restart: unless-stopped
+    # Plex can need about 20 seconds to stop, and Docker waits only 10.
+    stop_grace_period: 1m
     environment:
       TZ: "${HOLO_TIMEZONE:?run holo config set timezone <zone>}"
       # The image starts as root, and runs Plex as this user.
