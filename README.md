@@ -40,10 +40,24 @@ holo docker templates check .
 
 ## Publish a release
 
-holo reads only the latest release. Push a tag `vMAJOR.MINOR.PATCH` from
-`main`, and the workflow checks the templates and publishes them. `holo
-update` then offers the change to every user, so a change must keep existing
-services working. Give each new question a `default`.
+holo reads only the latest release, so a merge alone changes nothing for users.
+After the pull request merges, tag that commit on `main` with the next version:
+
+```sh
+git switch main && git pull
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+- Raise the last number for a fix, such as `v1.1.2`.
+- Raise the middle number for a new template or a new question.
+- Raise the first number for a change that needs action from users, or that adds
+  another service to a template. Say so in the release notes.
+
+[release.yml](.github/workflows/release.yml) makes sure that the tag is on
+`main`, checks the templates, and publishes the archive and `SHA256SUMS` as a
+GitHub Release. `holo update` then offers the change to every user, so a change
+must keep existing services working. Give each new question a `default`.
 
 ## License
 
