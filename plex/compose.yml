@@ -1,5 +1,9 @@
 # Plex Media Server, from the official image.
 #
+# Plex blocks servers at the hosting provider Hetzner. There, the claim below
+# works, but Plex refuses to register the server, and it does not show up in
+# your apps. The log of Plex then shows the answer 429 for servers.xml.
+#
 # Before the first `holo docker up`:
 #   1. Set uid, gid and timezone with `holo config set`. Plex reads your media
 #      as that user.
