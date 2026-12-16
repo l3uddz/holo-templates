@@ -26,7 +26,13 @@
 #   - Leave Settings > Remote Access off. Plex already knows its address from
 #     ADVERTISE_IP below.
 #
+[% if expose == "lan" and lan_discovery %]
+# The UDP ports below are open on every address of this host, because apps find
+# Plex with a broadcast. Use this only on a host that the internet cannot
+# reach. Docker opens published ports past ufw and firewalld.
+[% else %]
 # This file opens no port for DLNA or for finding the server on the LAN.
+[% endif %]
 services:
   "[[ name ]]":
 [% if channel == "beta" %]
@@ -46,6 +52,10 @@ services:
       # The image starts as root, and runs Plex as this user.
       PLEX_UID: "${HOLO_UID:?run holo config set uid <uid>}"
       PLEX_GID: "${HOLO_GID:?run holo config set gid <gid>}"
+      # Plex leaves the owner of its files alone, so that user must own the data
+      # folder. holo creates it as the user who runs holo. If you copy an old
+      # Plex folder here, first change its owner with chown.
+      CHANGE_CONFIG_DIR_OWNERSHIP: "false"
       PLEX_CLAIM: "${PLEX_CLAIM:-}"
       # The addresses that Plex gives to your apps. They replace "Custom
       # server access URLs" in Settings > Network.
@@ -64,6 +74,19 @@ services:
 [% if expose == "lan" %]
     ports:
       - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:32400:32400"
+[% if lan_discovery %]
+      # Apps find Plex on the LAN.
+      - "32410:32410/udp"
+      - "32412:32412/udp"
+      - "32413:32413/udp"
+      - "32414:32414/udp"
+      # Plex Companion, to control Plex for Roku.
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8324:8324"
+      # DLNA. Turn it on in Settings > DLNA. Another UPnP program on this host
+      # can already use port 1900.
+      - "1900:1900/udp"
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:32469:32469"
+[% endif %]
 [% elif direct_port %]
     ports:
       - "32400:32400"

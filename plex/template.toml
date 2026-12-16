@@ -27,6 +27,13 @@ default = false
 when = { expose = "caddy" }
 
 [[questions]]
+name = "lan_discovery"
+ask = "Also open the ports to find Plex on the LAN, for DLNA and for Roku control?"
+type = "yes-no"
+default = false
+when = { expose = "lan" }
+
+[[questions]]
 name = "media"
 ask = "Which folder of the host holds your media?"
 type = "text"
