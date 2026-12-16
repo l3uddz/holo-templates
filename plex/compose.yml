@@ -118,7 +118,7 @@ services:
           propagation: rslave
 [% if transcode == "memory" %]
     tmpfs:
-      - "/transcode"
+      - "/transcode:uid=${HOLO_UID:?run holo config set uid <uid>},gid=${HOLO_GID:?run holo config set gid <gid>},mode=0750"
 [% endif %]
     # The check of the image, with more time. The first start and the start
     # after an update can take minutes, and autoheal must not restart Plex then.
