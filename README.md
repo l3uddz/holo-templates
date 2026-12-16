@@ -3,7 +3,7 @@
 Community templates for [holo](https://github.com/l3uddz/holo). A template
 asks a few questions and creates the Compose file of an app for you.
 
-holo reads this repository by default. It needs a holo release after v0.24.1.
+holo reads this repository by default. It needs holo v0.25.0 or later.
 
 ```sh
 holo docker templates                          # list the templates
@@ -20,6 +20,11 @@ at its top hold the next steps.
 | Name | App |
 | --- | --- |
 | [`plex`](plex/compose.yml) | Plex Media Server, on your LAN or through Caddy with HTTPS |
+
+Plex blocks servers at the hosting provider Hetzner. A server there can be
+claimed, but Plex refuses to register it, so it does not show up in your apps.
+A Plex employee [confirmed this](https://forums.plex.tv/t/cant-publish-to-plex-tv/946849)
+in December 2026.
 
 ## Change a template or add one
 
