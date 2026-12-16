@@ -50,8 +50,13 @@ services:
       # The addresses that Plex gives to your apps. They replace "Custom
       # server access URLs" in Settings > Network.
 [% if expose == "lan" %]
+      # If lan_ip is an IPv6 address, it needs brackets here. Set this with:
+      # holo docker override [[ name ]] --env "ADVERTISE_IP=http://[<address>]:32400"
       ADVERTISE_IP: "http://${HOLO_LAN_IP:?run holo config set lan_ip <address>}:32400"
 [% elif direct_port %]
+      # If public_ip is an IPv6 address, it needs brackets here. Copy the value
+      # with the address in brackets, as in http://[<address>]:32400, and run:
+      # holo docker override [[ name ]] --env "ADVERTISE_IP=<value>"
       ADVERTISE_IP: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}:443,http://${HOLO_PUBLIC_IP:?run holo config set public_ip <address>}:32400"
 [% else %]
       ADVERTISE_IP: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}:443"
