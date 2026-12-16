@@ -28,15 +28,7 @@ in December 2026.
 
 ## Change a template or add one
 
-Each top-level folder with a `template.toml` and a `compose.yml` is a
-template. [Community templates](https://github.com/l3uddz/holo/blob/main/docs/templates.md#write-a-template)
-in the holo docs describes both files.
-
-Check your change before you open a pull request. This starts no container:
-
-```sh
-holo docker templates check .
-```
+[CONTRIBUTING.md](CONTRIBUTING.md) has the steps, the rules and the check.
 
 ## Publish a release
 
@@ -56,8 +48,7 @@ git push origin v1.2.0
 
 [release.yml](.github/workflows/release.yml) makes sure that the tag is on
 `main`, checks the templates, and publishes the archive and `SHA256SUMS` as a
-GitHub Release. `holo update` then offers the change to every user, so a change
-must keep existing services working. Give each new question a `default`.
+GitHub Release. `holo update` then offers the change to every user.
 
 ## License
 
