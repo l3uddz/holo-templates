@@ -1,0 +1,86 @@
+# Tautulli, from the official image. It keeps the history and the statistics of
+# a Plex server.
+#
+# Before the first `holo docker up`:
+#   1. Set uid, gid and timezone with `holo config set`. Tautulli runs as that
+#      user.
+[% if expose == "lan" %]
+#   2. Set lan_ip. Only that address of this host gets port 8181.
+[% elif expose == "caddy" %]
+#   2. Set public_domain, and set up Caddy: see the Caddy page of holo's docs.
+#      Tautulli gets the address https://[[ name ]].<public_domain>.
+#   3. Choose a strong password for the setup below. Anyone on the internet can
+#      open the login page, and only that password protects Tautulli.
+[% elif expose == "tunnel_public" %]
+#   2. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Tautulli gets the address
+#      https://[[ name ]].<public_domain>.
+#   3. Choose a strong password for the setup below. Anyone on the internet can
+#      open the login page, and only that password protects Tautulli.
+[% else %]
+#   2. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Tautulli gets the address
+#      https://[[ name ]].<public_domain>.
+#   3. In the Dockflare UI, make sure that the Access group for private routes
+#      exists and admits the right people. It is authenticated-default, unless
+#      you set dockflare_private_group. Without the group, Dockflare still
+#      publishes the route, and anyone can reach it.
+[% endif %]
+#
+# After the first `holo docker up`:
+[% if expose == "tunnel_private" %]
+#   - Open the address in a private browser window. Make sure that you get the
+#     Cloudflare Access login before the login of Tautulli.
+[% endif %]
+#   - Get the temporary login from `holo docker logs [[ name ]]`. Then open
+#     Tautulli, and set your own username and password in the setup.
+#
+services:
+  "[[ name ]]":
+    image: "ghcr.io/tautulli/tautulli:latest"
+    container_name: "[[ name ]]"
+    restart: unless-stopped
+    environment:
+      TZ: "${HOLO_TIMEZONE:?run holo config set timezone <zone>}"
+      # The image starts as root, gives the data folder to this user, and runs
+      # Tautulli as this user.
+      PUID: "${HOLO_UID:?run holo config set uid <uid>}"
+      PGID: "${HOLO_GID:?run holo config set gid <gid>}"
+[% if expose != "lan" %]
+      # The setting "Enable HTTP Proxy". Without it, Tautulli sends your browser
+      # from https to http.
+      TAUTULLI_HTTP_PROXY: "1"
+[% endif %]
+[% if expose == "lan" %]
+    ports:
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8181:8181"
+[% endif %]
+    volumes:
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/config"
+        target: /config
+    # The check of the image, with more time. It also works if you turn on HTTPS
+    # in Tautulli. The first start after an update can change a large database,
+    # and autoheal must not restart Tautulli then.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -ILfks https://localhost:8181/status > /dev/null || curl -ILfs http://localhost:8181/status > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10m
+    labels:
+[% if expose == "tunnel_private" %]
+      holo.ingress: private
+      holo.port: "8181"
+[% elif expose == "tunnel_public" %]
+      holo.ingress: public
+      holo.port: "8181"
+[% elif expose == "caddy" %]
+      holo.ingress: direct
+      holo.port: "8181"
+[% endif %]
+      holo.check.user: "false"
+      # Tautulli makes these files again.
+      holo.backup.exclude: |
+        /config/cache/
+        /config/logs/

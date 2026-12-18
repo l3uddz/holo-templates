@@ -1,0 +1,12 @@
+description = "Tautulli, statistics and history for Plex"
+
+[[questions]]
+name = "expose"
+ask = "How do you want to reach Tautulli?"
+type = "choice"
+choices = [
+  { value = "lan", label = "Only on my LAN, on port 8181" },
+  { value = "tunnel_private", label = "From the internet, through the Cloudflare tunnel with an Access login" },
+  { value = "tunnel_public", label = "From the internet, through the Cloudflare tunnel without an Access login" },
+  { value = "caddy", label = "From the internet, through Caddy with HTTPS" },
+]
