@@ -37,7 +37,13 @@
 #
 services:
   "[[ name ]]":
+[% if channel == "beta" %]
+    image: "ghcr.io/tautulli/tautulli:beta"
+[% elif channel == "nightly" %]
+    image: "ghcr.io/tautulli/tautulli:nightly"
+[% else %]
     image: "ghcr.io/tautulli/tautulli:latest"
+[% endif %]
     container_name: "[[ name ]]"
     restart: unless-stopped
     environment:

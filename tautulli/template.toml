@@ -1,6 +1,17 @@
 description = "Tautulli, statistics and history for Plex"
 
 [[questions]]
+name = "channel"
+ask = "Which version of Tautulli do you want?"
+type = "choice"
+choices = [
+  { value = "stable", label = "The stable version" },
+  { value = "beta", label = "The beta version" },
+  { value = "nightly", label = "The nightly version, with the newest changes" },
+]
+default = "stable"
+
+[[questions]]
 name = "expose"
 ask = "How do you want to reach Tautulli?"
 type = "choice"
