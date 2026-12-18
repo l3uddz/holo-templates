@@ -62,8 +62,8 @@ For every template:
 - Say in a comment why a service needs unusual access or turns off a check of
   holo.
 - If it needs a new feature of holo, release holo first. Then raise
-  `HOLO_VERSION` in [ci.yml](.github/workflows/ci.yml) and the version in
-  `README.md`.
+  `HOLO_VERSION` in [ci.yml](.github/workflows/ci.yml) and
+  [smoke.yml](.github/workflows/smoke.yml), and the version in `README.md`.
 - This repository is public. Never commit hostnames, IP addresses, domains,
   tokens or other details of a real deployment. Use `example.com` and
   `192.0.2.0/24`.
@@ -88,25 +88,26 @@ the same test locally:
 python3 .github/scripts/smoke.py run <template>
 ```
 
-The runner renders `compose.yml` with the defaults from `template.toml`, sets
-`HOLO_LAN_IP=127.0.0.1`, a temporary `HOLO_DATA_DIR`, your UID/GID, and `UTC`,
-then pulls, starts, waits for `healthy`, and tears down with
-`docker compose down -v`.
+The runner renders `compose.yml` with `holo docker templates render` (needs the
+holo release in `HOLO_VERSION` or later), sets `HOLO_LAN_IP=127.0.0.1`, a
+temporary `HOLO_DATA_DIR`, your UID/GID, and `UTC`, then pulls, starts, waits
+for `healthy`, and tears down with `docker compose down -v`.
 
-If your template has a question without a default (such as `expose`), needs an
-extra variable, or mounts a host folder outside `HOLO_DATA_DIR`, put its smoke
-answers in `.github/smoke/<template>.toml` (never in a top-level folder, which
-would enter `holo-templates.tar.gz`):
+If your template has a question without a default (such as `expose`) or mounts
+a host folder outside `HOLO_DATA_DIR`, put its flat top-level answers in
+`.github/smoke/<template>.toml` (never in a top-level folder, which would enter
+`holo-templates.tar.gz`):
 
 ```toml
-[answers]
 expose = "lan"
 media = "${SMOKE_TMP_DIR}/media"
 ```
 
-Optional `[env]` values and `timeout_seconds` are also supported in the same
-file. Use `${SMOKE_TMP_DIR}` for temporary folders that the runner creates and
-removes.
+Use `${SMOKE_TMP_DIR}` for temporary folders that the runner expands and cleans
+up. If a template also needs extra environment variables or a longer health
+timeout during smoke tests, keep those runner-only settings separate in
+`.github/smoke/<template>.smoke.toml` (with `[env]` and/or `timeout_seconds`),
+which is never passed to `holo`.
 
 ## Look at the result
 

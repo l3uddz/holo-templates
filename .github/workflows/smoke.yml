@@ -22,6 +22,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Keep in sync with HOLO_VERSION in ci.yml.
+  HOLO_VERSION: v0.26.0
+
 jobs:
   plan:
     name: plan
@@ -66,5 +70,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install holo
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/l3uddz/holo/releases/download/$HOLO_VERSION"
+          curl -fsSL --retry 3 --remote-name-all \
+            "$base/holo-x86_64-unknown-linux-musl.tar.gz" "$base/SHA256SUMS"
+          sha256sum -c SHA256SUMS
+          mkdir bin
+          tar -xzf holo-x86_64-unknown-linux-musl.tar.gz -C bin holo
+          echo "$PWD/bin" >> "$GITHUB_PATH"
       - name: Run smoke test
         run: python3 .github/scripts/smoke.py run "${{ matrix.template }}"

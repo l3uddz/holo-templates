@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render and run container smoke tests for holo community templates.
+"""Render (via holo) and run container smoke tests for holo community templates.
 
 Subcommands:
   targets [--base SHA --head SHA | --template NAME]  Print JSON array of template names.
@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -21,7 +20,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 try:
     import tomllib
@@ -33,41 +32,23 @@ DEFAULT_TIMEOUT_SECONDS = 300
 POLL_INTERVAL_SECONDS = 3
 SMOKE_TMP_PLACEHOLDER = "${SMOKE_TMP_DIR}"
 
-PLACEHOLDER_RE = re.compile(r"\[\[\s*([A-Za-z_][A-Za-z0-9_]*)\s*\]\]")
-TAG_LINE_RE = re.compile(r"^\s*\[%\s*(.*?)\s*%\]\s*$")
-TOKEN_RE = re.compile(
-    r"""
-    \s*(?:
-        (?P<lparen>\()
-      | (?P<rparen>\))
-      | (?P<op>==|!=)
-      | (?P<string>'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")
-      | (?P<ident>[A-Za-z_][A-Za-z0-9_]*)
-    )
-    """,
-    re.VERBOSE,
-)
-
-ExprNode = Callable[[dict[str, Any]], Any]
-
 
 class SmokeError(Exception):
-    """Expected error in template rendering, configuration, or container health."""
+    """Expected error in template selection, rendering, configuration, or container health."""
 
 
 @dataclass(frozen=True)
-class Fixture:
-    answers: dict[str, Any]
+class SmokeConfig:
     env: dict[str, str]
     timeout_seconds: int
 
 
-@dataclass
-class IfFrame:
-    parent_active: bool
-    branch_matched: bool
-    current_active: bool
-    saw_else: bool = False
+@dataclass(frozen=True)
+class RenderContext:
+    holo_bin: str
+    repo_root: Path
+    template: str
+    tmp_dir: Path
 
 
 def log(msg: str) -> None:
@@ -132,357 +113,95 @@ def changed_files_in_range(repo_root: Path, base: str, head: str) -> list[str]:
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
-def load_fixture(repo_root: Path, template: str) -> Fixture:
-    """Load optional .github/smoke/<template>.toml overrides."""
-    path = repo_root / ".github" / "smoke" / f"{template}.toml"
+def find_holo(explicit: str | None) -> str:
+    candidate = explicit or os.environ.get("HOLO_BIN") or "holo"
+    resolved = shutil.which(candidate)
+    if not resolved:
+        raise SmokeError(
+            f"holo binary {candidate!r} not found (install holo >= v0.26.0 or set --holo / HOLO_BIN)"
+        )
+    return resolved
+
+
+def load_toml_file(path: Path) -> dict[str, Any]:
+    try:
+        with path.open("rb") as fh:
+            return tomllib.load(fh)
+    except tomllib.TOMLDecodeError as exc:
+        raise SmokeError(f"{path}: invalid TOML: {exc}") from exc
+
+
+def load_smoke_config(repo_root: Path, template: str) -> SmokeConfig:
+    """Load optional runner-only .github/smoke/<template>.smoke.toml settings."""
+    path = repo_root / ".github" / "smoke" / f"{template}.smoke.toml"
     if not path.is_file():
-        return Fixture(answers={}, env={}, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
+        return SmokeConfig(env={}, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
 
-    with path.open("rb") as fh:
-        parsed_fixture = tomllib.load(fh)
-
-    unknown = set(parsed_fixture) - {"answers", "env", "timeout_seconds"}
+    parsed = load_toml_file(path)
+    unknown = set(parsed) - {"env", "timeout_seconds"}
     if unknown:
         raise SmokeError(f"{path}: unknown top-level key(s): {', '.join(sorted(unknown))}")
 
-    answers = parsed_fixture.get("answers", {})
-    if not isinstance(answers, dict):
-        raise SmokeError(f"{path}: [answers] must be a table")
-
-    env = parsed_fixture.get("env", {})
+    env = parsed.get("env", {})
     if not isinstance(env, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in env.items()
     ):
         raise SmokeError(f"{path}: [env] must be a table of string values")
 
-    timeout = parsed_fixture.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
+    timeout = parsed.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
         raise SmokeError(f"{path}: timeout_seconds must be a positive integer")
 
-    return Fixture(answers=answers, env=env, timeout_seconds=timeout)
+    return SmokeConfig(env=env, timeout_seconds=timeout)
 
 
 def expand_placeholder(text: str, tmp_dir: Path) -> str:
     return text.replace(SMOKE_TMP_PLACEHOLDER, str(tmp_dir))
 
 
-def resolve_answers(
-    template: str,
-    manifest: dict[str, Any],
-    fixture_answers: dict[str, Any],
-    tmp_dir: Path,
-) -> dict[str, Any]:
-    """Merge template.toml defaults with smoke fixture answers, respecting `when`."""
-    remaining = dict(fixture_answers)
-    resolved: dict[str, Any] = {}
-
-    for question in manifest.get("questions", []):
-        answer = _resolve_question(template, question, resolved, remaining, tmp_dir)
-        if answer is not None:
-            resolved[question["name"]] = answer
-
-    if remaining:
-        raise SmokeError(
-            f"template {template}: unknown answer(s) in .github/smoke/{template}.toml: "
-            f"{', '.join(sorted(remaining))}"
-        )
-    return resolved
+def placeholder_set_overrides(answers_path: Path, tmp_dir: Path) -> list[str]:
+    """Return `--set key=value` overrides expanding ${SMOKE_TMP_DIR} in flat answers."""
+    parsed = load_toml_file(answers_path)
+    overrides: list[str] = []
+    for key, val in parsed.items():
+        if isinstance(val, str) and SMOKE_TMP_PLACEHOLDER in val:
+            overrides.append(f"{key}={expand_placeholder(val, tmp_dir)}")
+    return overrides
 
 
-def _resolve_question(
-    template: str,
-    question: dict[str, Any],
-    resolved: dict[str, Any],
-    remaining: dict[str, Any],
-    tmp_dir: Path,
-) -> Any | None:
-    name = question["name"]
-    kind = question["type"]
-    when = question.get("when") or {}
-    if not all(resolved.get(k) == v for k, v in when.items()):
-        if name in remaining:
-            raise SmokeError(f"template {template}: fixture answers inactive question {name!r}")
-        return None
+def render_with_holo(ctx: RenderContext, output_path: Path | None = None) -> str:
+    """Render a local template folder using `holo docker templates render`."""
+    template_dir = ctx.repo_root / ctx.template
+    if not (template_dir / "template.toml").is_file() or not (template_dir / "compose.yml").is_file():
+        raise SmokeError(f"template {ctx.template!r} not found under {ctx.repo_root}")
 
-    if kind == "variable":
-        if name in remaining:
-            raise SmokeError(
-                f"template {template}: {name!r} is a variable question; "
-                f"set it under [env] in .github/smoke/{template}.toml"
-            )
-        return None
+    cmd = [
+        ctx.holo_bin,
+        "docker",
+        "templates",
+        "render",
+        str(template_dir),
+        "--service",
+        f"smoke-{ctx.template}",
+    ]
+    answers_path = ctx.repo_root / ".github" / "smoke" / f"{ctx.template}.toml"
+    if answers_path.is_file():
+        cmd.extend(["--answers", str(answers_path)])
+        for override in placeholder_set_overrides(answers_path, ctx.tmp_dir):
+            cmd.extend(["--set", override])
+    if output_path is not None:
+        cmd.extend(["--output", str(output_path)])
 
-    if name in remaining:
-        answer = remaining.pop(name)
-        if isinstance(answer, str):
-            answer = expand_placeholder(answer, tmp_dir)
-    elif "default" in question:
-        answer = question["default"]
-    else:
-        raise SmokeError(
-            f"template {template}: missing smoke answer for question {name!r}; "
-            f"add it to .github/smoke/{template}.toml"
-        )
-
-    validate_answer(template, question, answer)
-    return answer
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise SmokeError(f"holo render failed for {ctx.template!r}:\n{detail}")
+    if output_path is not None and proc.stderr.strip():
+        log(proc.stderr.strip())
+    return proc.stdout
 
 
-def validate_answer(template: str, question: dict[str, Any], answer: Any) -> None:
-    name = question["name"]
-    kind = question["type"]
-    if kind == "yes-no":
-        if not isinstance(answer, bool):
-            raise SmokeError(f"template {template}: question {name!r} expects a boolean")
-    elif kind == "choice":
-        choices = [c["value"] for c in question.get("choices", [])]
-        if not isinstance(answer, str) or answer not in choices:
-            raise SmokeError(
-                f"template {template}: question {name!r} got {answer!r}, expected one of {choices}"
-            )
-    elif kind == "text":
-        if not isinstance(answer, str):
-            raise SmokeError(f"template {template}: question {name!r} expects a string")
-    else:
-        raise SmokeError(f"template {template}: unsupported question type {kind!r}")
-
-
-class ConditionParser:
-    """Recursive-descent parser producing short-circuiting evaluators for holo [% if %]."""
-
-    def __init__(self, expr: str, line_no: int) -> None:
-        self.line_no = line_no
-        self.tokens = self._tokenize(expr, line_no)
-        self.pos = 0
-
-    @staticmethod
-    def _tokenize(expr: str, line_no: int) -> list[tuple[str, str]]:
-        tokens: list[tuple[str, str]] = []
-        idx = 0
-        while idx < len(expr):
-            if expr[idx].isspace():
-                idx += 1
-                continue
-            match = TOKEN_RE.match(expr, idx)
-            if not match or match.lastgroup is None:
-                raise SmokeError(
-                    f"line {line_no}: unexpected token in condition near {expr[idx:]!r}"
-                )
-            tokens.append((match.lastgroup, match.group(match.lastgroup)))
-            idx = match.end()
-        return tokens
-
-    def _peek(self) -> tuple[str, str] | None:
-        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
-
-    def _consume(self) -> tuple[str, str]:
-        tok = self.tokens[self.pos]
-        self.pos += 1
-        return tok
-
-    def parse(self) -> ExprNode:
-        node = self._parse_or()
-        if self._peek() is not None:
-            raise SmokeError(
-                f"line {self.line_no}: unexpected token {self._peek()!r} in condition"
-            )
-        return node
-
-    def _parse_or(self) -> ExprNode:
-        node = self._parse_and()
-        while self._peek() == ("ident", "or"):
-            self._consume()
-            right = self._parse_and()
-            left = node
-            node = lambda ctx, l=left, r=right: bool(l(ctx)) or bool(r(ctx))
-        return node
-
-    def _parse_and(self) -> ExprNode:
-        node = self._parse_not()
-        while self._peek() == ("ident", "and"):
-            self._consume()
-            right = self._parse_not()
-            left = node
-            node = lambda ctx, l=left, r=right: bool(l(ctx)) and bool(r(ctx))
-        return node
-
-    def _parse_not(self) -> ExprNode:
-        if self._peek() == ("ident", "not"):
-            self._consume()
-            operand = self._parse_not()
-            return lambda ctx, op=operand: not bool(op(ctx))
-        return self._parse_cmp()
-
-    def _parse_cmp(self) -> ExprNode:
-        left = self._parse_primary()
-        tok = self._peek()
-        if tok is not None and tok[0] == "op":
-            _, op = self._consume()
-            right = self._parse_primary()
-            if op == "==":
-                return lambda ctx, l=left, r=right: l(ctx) == r(ctx)
-            return lambda ctx, l=left, r=right: l(ctx) != r(ctx)
-        return left
-
-    def _parse_primary(self) -> ExprNode:
-        tok = self._peek()
-        if tok is None:
-            raise SmokeError(f"line {self.line_no}: unexpected end of condition")
-        kind, text = self._consume()
-        if kind == "lparen":
-            inner = self._parse_or()
-            if self._peek() != ("rparen", ")"):
-                raise SmokeError(f"line {self.line_no}: missing closing ')' in condition")
-            self._consume()
-            return inner
-        if kind == "string":
-            literal = _unescape_string(text)
-            return lambda _ctx, s=literal: s
-        if kind == "ident":
-            return self._ident_node(text)
-        raise SmokeError(f"line {self.line_no}: unexpected token {text!r} in condition")
-
-    def _ident_node(self, ident: str) -> ExprNode:
-        if ident == "true":
-            return lambda _ctx: True
-        if ident == "false":
-            return lambda _ctx: False
-        line_no = self.line_no
-
-        def lookup(ctx: dict[str, Any]) -> Any:
-            if ident not in ctx:
-                raise SmokeError(
-                    f"line {line_no}: undefined template name {ident!r} in condition"
-                )
-            return ctx[ident]
-
-        return lookup
-
-
-def _unescape_string(literal: str) -> str:
-    body = literal[1:-1]
-    chars: list[str] = []
-    idx = 0
-    while idx < len(body):
-        if body[idx] == "\\" and idx + 1 < len(body):
-            chars.append(body[idx + 1])
-            idx += 2
-        else:
-            chars.append(body[idx])
-            idx += 1
-    return "".join(chars)
-
-
-def _format_placeholder(answer: Any) -> str:
-    if isinstance(answer, bool):
-        return "true" if answer else "false"
-    return str(answer)
-
-
-def _apply_block_tag(
-    tag: str, line_no: int, ctx: dict[str, Any], if_stack: list[IfFrame]
-) -> bool:
-    """Update if_stack for a block tag. Returns True if entering a [% raw %] block."""
-    keyword, _, rest = tag.partition(" ")
-    rest = rest.strip()
-    parent_active = all(frame.current_active for frame in if_stack)
-
-    if keyword == "raw" and not rest:
-        return True
-    if keyword == "if":
-        if not rest:
-            raise SmokeError(f"line {line_no}: empty [% if %] condition")
-        expr = ConditionParser(rest, line_no).parse()
-        matched = bool(expr(ctx)) if parent_active else False
-        if_stack.append(IfFrame(parent_active, matched, parent_active and matched))
-        return False
-    if keyword == "elif":
-        if not if_stack or if_stack[-1].saw_else:
-            raise SmokeError(f"line {line_no}: unexpected [% elif %]")
-        if not rest:
-            raise SmokeError(f"line {line_no}: empty [% elif %] condition")
-        expr = ConditionParser(rest, line_no).parse()
-        frame = if_stack[-1]
-        if frame.parent_active and not frame.branch_matched:
-            matched = bool(expr(ctx))
-            frame.branch_matched = matched
-            frame.current_active = matched
-        else:
-            frame.current_active = False
-        return False
-    if keyword == "else" and not rest:
-        if not if_stack or if_stack[-1].saw_else:
-            raise SmokeError(f"line {line_no}: unexpected [% else %]")
-        frame = if_stack[-1]
-        frame.saw_else = True
-        frame.current_active = frame.parent_active and not frame.branch_matched
-        frame.branch_matched = True
-        return False
-    if keyword == "endif" and not rest:
-        if not if_stack:
-            raise SmokeError(f"line {line_no}: unexpected [% endif %]")
-        if_stack.pop()
-        return False
-    raise SmokeError(f"line {line_no}: unsupported template tag [% {tag} %]")
-
-
-def render_compose(source: str, service_name: str, answers: dict[str, Any]) -> str:
-    """Render a holo compose.yml template using holo's [[ ]] and [% %] syntax."""
-    ctx: dict[str, Any] = {"name": service_name, **answers}
-    rendered_lines: list[str] = []
-    if_stack: list[IfFrame] = []
-    in_raw = False
-
-    for line_no, line in enumerate(source.splitlines(keepends=True), start=1):
-        match = TAG_LINE_RE.match(line)
-        if in_raw:
-            if match and match.group(1) == "endraw":
-                in_raw = False
-            elif all(frame.current_active for frame in if_stack):
-                rendered_lines.append(line)
-            continue
-
-        if match:
-            in_raw = _apply_block_tag(match.group(1), line_no, ctx, if_stack)
-            continue
-
-        if not all(frame.current_active for frame in if_stack):
-            continue
-
-        def replace_placeholder(m: re.Match[str]) -> str:
-            var = m.group(1)
-            if var not in ctx:
-                raise SmokeError(f"line {line_no}: undefined template name {var!r}")
-            return _format_placeholder(ctx[var])
-
-        rendered_lines.append(PLACEHOLDER_RE.sub(replace_placeholder, line))
-
-    if in_raw:
-        raise SmokeError("unclosed [% raw %] block")
-    if if_stack:
-        raise SmokeError("unclosed [% if %] block")
-    return "".join(rendered_lines)
-
-
-def render_template(
-    repo_root: Path, template: str, tmp_dir: Path
-) -> tuple[str, Fixture, dict[str, Any]]:
-    template_dir = repo_root / template
-    manifest_path = template_dir / "template.toml"
-    compose_path = template_dir / "compose.yml"
-    if not manifest_path.is_file() or not compose_path.is_file():
-        raise SmokeError(f"template {template!r} not found under {repo_root}")
-
-    with manifest_path.open("rb") as fh:
-        manifest = tomllib.load(fh)
-    fixture = load_fixture(repo_root, template)
-    answers = resolve_answers(template, manifest, fixture.answers, tmp_dir)
-    service_name = f"smoke-{template}"
-    rendered = render_compose(compose_path.read_text(encoding="utf-8"), service_name, answers)
-    return rendered, fixture, answers
-
-
-def build_compose_env(fixture: Fixture, tmp_dir: Path) -> dict[str, str]:
+def build_compose_env(config: SmokeConfig, tmp_dir: Path) -> dict[str, str]:
     """Build an isolated environment with deterministic HOLO_* defaults for smoke runs."""
     env = {
         k: v
@@ -496,10 +215,11 @@ def build_compose_env(fixture: Fixture, tmp_dir: Path) -> dict[str, str]:
             "HOLO_GID": str(os.getgid()),
             "HOLO_TIMEZONE": "UTC",
             "HOLO_DATA_DIR": str(tmp_dir / "data"),
+            "SMOKE_TMP_DIR": str(tmp_dir),
         }
     )
-    for k, v in fixture.env.items():
-        env[k] = expand_placeholder(v, tmp_dir)
+    for key, val in config.env.items():
+        env[key] = expand_placeholder(val, tmp_dir)
     return env
 
 
@@ -534,10 +254,10 @@ def prepare_bind_dirs(
     if proc.returncode != 0:
         raise SmokeError(f"docker compose config failed:\n{proc.stderr.strip()}")
 
-    config = json.loads(proc.stdout)
+    parsed_config = json.loads(proc.stdout)
     tmp_root = tmp_dir.resolve()
     images: list[str] = []
-    for service in (config.get("services") or {}).values():
+    for service in (parsed_config.get("services") or {}).values():
         image = service.get("image")
         if isinstance(image, str) and image:
             images.append(image)
@@ -694,7 +414,7 @@ def run_step(cmd: list[str], env: dict[str, str], label: str) -> None:
         raise SmokeError(f"{label} failed with exit code {proc.returncode}")
 
 
-def run_smoke(repo_root: Path, template: str) -> None:
+def run_smoke(holo_bin: str, repo_root: Path, template: str) -> None:
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"holo-smoke-{template}-"))
     os.chmod(tmp_dir, 0o755)
     project = f"holo-smoke-{template}"
@@ -708,17 +428,18 @@ def run_smoke(repo_root: Path, template: str) -> None:
 
     prev_sigterm = signal.signal(signal.SIGTERM, handle_sigterm)
     try:
-        rendered, fixture, answers = render_template(repo_root, template, tmp_dir)
-        compose_file.write_text(rendered, encoding="utf-8")
-        log(f"==> Smoke testing template {template!r} (answers: {json.dumps(answers, sort_keys=True)})")
+        config = load_smoke_config(repo_root, template)
+        log(f"==> Rendering template {template!r} with {holo_bin}")
+        ctx = RenderContext(holo_bin=holo_bin, repo_root=repo_root, template=template, tmp_dir=tmp_dir)
+        render_with_holo(ctx, output_path=compose_file)
 
-        env = build_compose_env(fixture, tmp_dir)
+        env = build_compose_env(config, tmp_dir)
         images = prepare_bind_dirs(project, compose_file, env, tmp_dir)
 
         run_step(compose_cmd(project, compose_file, "pull"), env, "docker compose pull")
         started = True
         run_step(compose_cmd(project, compose_file, "up", "-d"), env, "docker compose up -d")
-        wait_for_healthy(project, compose_file, env, fixture.timeout_seconds)
+        wait_for_healthy(project, compose_file, env, config.timeout_seconds)
     except BaseException:
         if started and env is not None:
             dump_diagnostics(project, compose_file, env)
@@ -739,6 +460,10 @@ def run_smoke(repo_root: Path, template: str) -> None:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Smoke-test holo templates.")
+    parser.add_argument(
+        "--holo",
+        help="Path to the holo binary (defaults to $HOLO_BIN or `holo` on PATH).",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_targets = sub.add_parser("targets", help="Print JSON array of template names to test.")
@@ -768,10 +493,17 @@ def main(argv: list[str] | None = None) -> int:
             targets = select_targets(repo_root, args.base, args.head, args.template)
             print(json.dumps(targets))
         elif args.command == "render":
-            rendered, _, _ = render_template(repo_root, args.template, Path(args.tmp_dir))
-            sys.stdout.write(rendered)
+            holo_bin = find_holo(args.holo)
+            ctx = RenderContext(
+                holo_bin=holo_bin,
+                repo_root=repo_root,
+                template=args.template,
+                tmp_dir=Path(args.tmp_dir),
+            )
+            sys.stdout.write(render_with_holo(ctx))
         elif args.command == "run":
-            run_smoke(repo_root, args.template)
+            holo_bin = find_holo(args.holo)
+            run_smoke(holo_bin, repo_root, args.template)
         else:
             raise SmokeError(f"unknown command {args.command!r}")
     except SmokeError as exc:
