@@ -1,0 +1,22 @@
+name: Weekly Smoke
+
+on:
+  schedule:
+    # Run every Monday at 04:00 UTC to catch upstream :latest image regressions.
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      template:
+        description: "Optional single template to test (blank runs all)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    uses: ./.github/workflows/smoke.yml
+    with:
+      template: ${{ inputs.template }}

@@ -10,8 +10,15 @@ preferences. This repository holds no holo code.
   Compose file in `compose.yml`. Every top-level folder that is not hidden goes
   into the release archive, so add such a folder only for a template.
 - `CONTRIBUTING.md`: how to create, change and check a template.
-- `.github/workflows/ci.yml`: checks the templates with a released holo.
-- `.github/workflows/release.yml`: checks and publishes a tag.
+- `.github/workflows/ci.yml`: checks the templates with a released holo and runs
+  smoke tests for changed templates on pull requests.
+- `.github/workflows/smoke.yml`: reusable workflow that renders and boots
+  templates until healthy (used by `ci.yml`, `release.yml`, and
+  `smoke-weekly.yml`).
+- `.github/workflows/release.yml`: checks, smoke-tests, and publishes a tag.
+- `.github/scripts/smoke.py` and `.github/smoke/<template>.toml`: smoke-test
+  runner and per-template answers. Keep these under `.github/` so they stay out
+  of the release archive.
 
 ## Templates
 
@@ -20,8 +27,10 @@ and the parts of the holo docs that it links to. holo defines the format, so do
 not write the syntax from memory and do not copy it into this repository. If
 the holo docs miss something, fix them there.
 
-Run `holo docker templates check .` before you push. Never publish a release in
-a fork, or deploy a template, unless the user asks.
+Run `holo docker templates check .` before you push. If a new or changed
+template asks a question without a default or mounts a host path outside
+`HOLO_DATA_DIR`, add its answers in `.github/smoke/<template>.toml`. Never
+publish a release in a fork, or deploy a template, unless the user asks.
 
 ## Delivery
 

@@ -12,9 +12,12 @@ jobs:
   check:
     uses: ./.github/workflows/ci.yml
 
+  smoke:
+    uses: ./.github/workflows/smoke.yml
+
   release:
     name: release
-    needs: check
+    needs: [check, smoke]
     runs-on: ubuntu-latest
     permissions:
       # Creating the release needs write access.

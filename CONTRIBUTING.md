@@ -36,7 +36,10 @@ curl -fsSL https://raw.githubusercontent.com/l3uddz/holo/main/docs/templates.md
 5. Start `compose.yml` with a comment that lists what the user does before the
    first `holo docker up`, and after it.
 6. Add the template to the table in [README.md](README.md#templates).
-7. [Check it](#check), and [look at the result](#look-at-the-result).
+7. If the template asks a question without a default, or mounts a host folder
+   outside `HOLO_DATA_DIR`, add its smoke-test answers in
+   `.github/smoke/<template>.toml` (see [Smoke test](#smoke-test)).
+8. [Check it](#check), and [look at the result](#look-at-the-result).
 
 ## Rules
 
@@ -74,6 +77,36 @@ holo docker templates check .
 This fills in every combination of answers and checks each file with Compose.
 It needs `docker compose` and the holo release in `HOLO_VERSION` or later. It
 starts no container, so it cannot tell you that the app works.
+
+### Smoke test
+
+CI also boots each changed template in Docker and waits until its `healthcheck`
+reports `healthy` (and runs every template on release tags and weekly). To run
+the same test locally:
+
+```sh
+python3 .github/scripts/smoke.py run <template>
+```
+
+The runner renders `compose.yml` with the defaults from `template.toml`, sets
+`HOLO_LAN_IP=127.0.0.1`, a temporary `HOLO_DATA_DIR`, your UID/GID, and `UTC`,
+then pulls, starts, waits for `healthy`, and tears down with
+`docker compose down -v`.
+
+If your template has a question without a default (such as `expose`), needs an
+extra variable, or mounts a host folder outside `HOLO_DATA_DIR`, put its smoke
+answers in `.github/smoke/<template>.toml` (never in a top-level folder, which
+would enter `holo-templates.tar.gz`):
+
+```toml
+[answers]
+expose = "lan"
+media = "${SMOKE_TMP_DIR}/media"
+```
+
+Optional `[env]` values and `timeout_seconds` are also supported in the same
+file. Use `${SMOKE_TMP_DIR}` for temporary folders that the runner creates and
+removes.
 
 ## Look at the result
 
