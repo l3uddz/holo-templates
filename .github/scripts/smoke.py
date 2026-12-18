@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import shutil
 import signal
 import subprocess
@@ -49,6 +50,7 @@ class RenderContext:
     repo_root: Path
     template: str
     tmp_dir: Path
+    service_name: str | None = None
 
 
 def log(msg: str) -> None:
@@ -103,14 +105,23 @@ def select_targets(
 
 def changed_files_in_range(repo_root: Path, base: str, head: str) -> list[str]:
     proc = subprocess.run(
-        ["git", "-C", str(repo_root), "diff", "--name-only", f"{base}...{head}"],
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            f"{base}...{head}",
+        ],
         capture_output=True,
         text=True,
         check=False,
     )
     if proc.returncode != 0:
         raise SmokeError(f"git diff failed: {proc.stderr.strip()}")
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    return [path for path in proc.stdout.split("\0") if path]
 
 
 def find_holo(explicit: str | None) -> str:
@@ -175,6 +186,7 @@ def render_with_holo(ctx: RenderContext, output_path: Path | None = None) -> str
     if not (template_dir / "template.toml").is_file() or not (template_dir / "compose.yml").is_file():
         raise SmokeError(f"template {ctx.template!r} not found under {ctx.repo_root}")
 
+    service_name = ctx.service_name or f"smoke-{ctx.template}"
     cmd = [
         ctx.holo_bin,
         "docker",
@@ -182,7 +194,7 @@ def render_with_holo(ctx: RenderContext, output_path: Path | None = None) -> str
         "render",
         str(template_dir),
         "--service",
-        f"smoke-{ctx.template}",
+        service_name,
     ]
     answers_path = ctx.repo_root / ".github" / "smoke" / f"{ctx.template}.toml"
     if answers_path.is_file():
@@ -371,11 +383,14 @@ def dump_diagnostics(project: str, compose_file: Path, env: dict[str, str]) -> N
     )
 
 
-def cleanup_tmp_dir(tmp_dir: Path, cleanup_images: list[str]) -> None:
-    """Remove tmp_dir, falling back to an already-pulled image if a container wrote root-owned dirs."""
+def cleanup_tmp_dir(tmp_dir: Path, cleanup_images: list[str]) -> str | None:
+    """Remove tmp_dir, falling back to an already-pulled image if a container wrote root-owned dirs.
+
+    Returns an error message if removal still fails, or None on success.
+    """
     try:
         shutil.rmtree(tmp_dir)
-        return
+        return None
     except PermissionError:
         pass
 
@@ -403,8 +418,9 @@ def cleanup_tmp_dir(tmp_dir: Path, cleanup_images: list[str]) -> None:
 
     try:
         shutil.rmtree(tmp_dir)
+        return None
     except OSError as exc:
-        log(f"warning: could not remove {tmp_dir}: {exc}")
+        return f"could not remove {tmp_dir}: {exc}"
 
 
 def run_step(cmd: list[str], env: dict[str, str], label: str) -> None:
@@ -414,12 +430,22 @@ def run_step(cmd: list[str], env: dict[str, str], label: str) -> None:
         raise SmokeError(f"{label} failed with exit code {proc.returncode}")
 
 
+def make_smoke_service_name(template: str, run_id: str) -> str:
+    """Return a unique, lowercase DNS-label service name (<= 63 chars) for one smoke run."""
+    max_template_len = 63 - len("smoke-") - len("-") - len(run_id)
+    stem = template[:max_template_len].rstrip("-") or "app"
+    return f"smoke-{stem}-{run_id}"
+
+
 def run_smoke(holo_bin: str, repo_root: Path, template: str) -> None:
+    run_id = secrets.token_hex(3)
+    service_name = make_smoke_service_name(template, run_id)
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"holo-smoke-{template}-"))
     os.chmod(tmp_dir, 0o755)
-    project = f"holo-smoke-{template}"
+    project = f"holo-{service_name}"
     compose_file = tmp_dir / "compose.yml"
     started = False
+    failed = False
     env: dict[str, str] | None = None
     images: list[str] = []
 
@@ -429,8 +455,14 @@ def run_smoke(holo_bin: str, repo_root: Path, template: str) -> None:
     prev_sigterm = signal.signal(signal.SIGTERM, handle_sigterm)
     try:
         config = load_smoke_config(repo_root, template)
-        log(f"==> Rendering template {template!r} with {holo_bin}")
-        ctx = RenderContext(holo_bin=holo_bin, repo_root=repo_root, template=template, tmp_dir=tmp_dir)
+        log(f"==> Rendering template {template!r} as {service_name!r} with {holo_bin}")
+        ctx = RenderContext(
+            holo_bin=holo_bin,
+            repo_root=repo_root,
+            template=template,
+            tmp_dir=tmp_dir,
+            service_name=service_name,
+        )
         render_with_holo(ctx, output_path=compose_file)
 
         env = build_compose_env(config, tmp_dir)
@@ -441,11 +473,12 @@ def run_smoke(holo_bin: str, repo_root: Path, template: str) -> None:
         run_step(compose_cmd(project, compose_file, "up", "-d"), env, "docker compose up -d")
         wait_for_healthy(project, compose_file, env, config.timeout_seconds)
     except BaseException:
+        failed = True
         if started and env is not None:
             dump_diagnostics(project, compose_file, env)
         raise
     finally:
-        signal.signal(signal.SIGTERM, prev_sigterm)
+        cleanup_errors: list[str] = []
         if started and env is not None:
             log("==> Tearing down containers and volumes")
             teardown = subprocess.run(
@@ -454,8 +487,17 @@ def run_smoke(holo_bin: str, repo_root: Path, template: str) -> None:
                 check=False,
             )
             if teardown.returncode != 0:
-                log(f"warning: docker compose down exited with {teardown.returncode}")
-        cleanup_tmp_dir(tmp_dir, images)
+                cleanup_errors.append(f"docker compose down exited with {teardown.returncode}")
+        tmp_err = cleanup_tmp_dir(tmp_dir, images)
+        if tmp_err is not None:
+            cleanup_errors.append(tmp_err)
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        if cleanup_errors:
+            if failed:
+                for err in cleanup_errors:
+                    log(f"warning: {err}")
+            else:
+                raise SmokeError(f"cleanup failed: {'; '.join(cleanup_errors)}")
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
