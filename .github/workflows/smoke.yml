@@ -1,0 +1,86 @@
+name: Smoke
+
+on:
+  workflow_call:
+    inputs:
+      base_sha:
+        description: "PR base commit SHA to diff against (empty runs all templates)"
+        required: false
+        default: ""
+        type: string
+      head_sha:
+        description: "PR head commit SHA to diff (empty runs all templates)"
+        required: false
+        default: ""
+        type: string
+      template:
+        description: "Single template name to test (empty uses diff or all templates)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # Keep in sync with HOLO_VERSION in ci.yml.
+  HOLO_VERSION: v0.26.0
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      templates: ${{ steps.targets.outputs.templates }}
+      has_templates: ${{ steps.targets.outputs.has_templates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: targets
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          TEMPLATE: ${{ inputs.template }}
+        run: |
+          args=(targets)
+          if [[ -n "$TEMPLATE" ]]; then
+            args+=(--template "$TEMPLATE")
+          elif [[ -n "$BASE_SHA" || -n "$HEAD_SHA" ]]; then
+            args+=(--base "$BASE_SHA" --head "$HEAD_SHA")
+          fi
+          templates="$(python3 .github/scripts/smoke.py "${args[@]}")"
+          has_templates="$(python3 -c 'import json, sys; print("true" if json.loads(sys.argv[1]) else "false")' "$templates")"
+          echo "Selected smoke templates: $templates"
+          echo "templates=$templates" >> "$GITHUB_OUTPUT"
+          echo "has_templates=$has_templates" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: ${{ matrix.template }}
+    needs: plan
+    if: needs.plan.outputs.has_templates == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        template: ${{ fromJSON(needs.plan.outputs.templates) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install holo
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/l3uddz/holo/releases/download/$HOLO_VERSION"
+          curl -fsSL --retry 3 --remote-name-all \
+            "$base/holo-x86_64-unknown-linux-musl.tar.gz" "$base/SHA256SUMS"
+          sha256sum -c SHA256SUMS
+          mkdir bin
+          tar -xzf holo-x86_64-unknown-linux-musl.tar.gz -C bin holo
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+      - name: Run smoke test
+        env:
+          TEMPLATE: ${{ matrix.template }}
+        run: python3 .github/scripts/smoke.py run "$TEMPLATE"

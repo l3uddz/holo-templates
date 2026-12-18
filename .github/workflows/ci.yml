@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 env:
-  # The holo release that checks the templates. Raise it when a template needs
-  # a newer holo, and update the version in README.md.
-  HOLO_VERSION: v0.25.1
+  # The holo release that checks the templates. Raise it (and smoke.yml) when a
+  # template needs a newer holo, and update the version in README.md.
+  HOLO_VERSION: v0.26.0
 
 jobs:
   # The ruleset on main requires this job by its name.
@@ -35,3 +35,10 @@ jobs:
           tar -xzf holo-x86_64-unknown-linux-musl.tar.gz -C bin holo
           echo "$PWD/bin" >> "$GITHUB_PATH"
       - run: holo docker templates check .
+
+  smoke:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/smoke.yml
+    with:
+      base_sha: ${{ github.event.pull_request.base.sha }}
+      head_sha: ${{ github.event.pull_request.head.sha }}

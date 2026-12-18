@@ -3,7 +3,7 @@
 Community templates for [holo](https://github.com/l3uddz/holo). A template
 asks a few questions and creates the Compose file of an app for you.
 
-holo reads this repository by default. It needs holo v0.25.0 or later.
+holo reads this repository by default. It needs holo v0.26.0 or later.
 
 ```sh
 holo docker templates                          # list the templates
@@ -48,8 +48,9 @@ git push origin v1.2.0
   another service to a template. Say so in the release notes.
 
 [release.yml](.github/workflows/release.yml) makes sure that the tag is on
-`main`, checks the templates, and publishes the archive and `SHA256SUMS` as a
-GitHub Release. `holo update` then offers the change to every user.
+`main`, checks and smoke-tests the templates, and publishes the archive and
+`SHA256SUMS` as a GitHub Release. `holo update` then offers the change to every
+user.
 
 ## License
 
