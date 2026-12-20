@@ -24,7 +24,7 @@ permissions:
 
 env:
   # Keep in sync with HOLO_VERSION in ci.yml.
-  HOLO_VERSION: v0.26.0
+  HOLO_VERSION: v0.28.0
 
 jobs:
   plan:
