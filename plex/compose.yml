@@ -141,3 +141,29 @@ services:
         /config/Library/Application Support/Plex Media Server/Crash Reports/
         /config/Library/Application Support/Plex Media Server/Logs/
         /config/Library/Application Support/Plex Media Server/Updates/
+[% if db_nocow %]
+      # Disable btrfs copy-on-write (+C / nodatacow) on the Plex SQLite
+      # database folder so writes do not split database files into fragments.
+      # On other filesystems, holo does nothing and prints no warning.
+      #
+      # Trade-offs on btrfs inside Databases/:
+      # - No btrfs compression: files use their full uncompressed size in
+      #   data_dir, and migration needs room for one temporary uncompressed
+      #   copy.
+      # - No btrfs per-block data checksums or multi-device data self-healing:
+      #   btrfs metadata checksums stay on, and `holo backup` still compresses
+      #   and SHA-256-verifies every archive.
+      # - Existing btrfs installs: setting +C on the folder applies only to new
+      #   files. `holo docker up` warns without rewriting live databases. To
+      #   migrate existing files safely, run:
+      #     holo system btrfs nocow [[ name ]] --dry-run
+      #     holo system btrfs nocow [[ name ]]
+      # - Btrfs snapshots: manual snapshots and temporary snapshots during
+      #   `holo backup create` trigger a one-time copy-on-write on blocks
+      #   modified while the snapshot exists. Once the snapshot is gone,
+      #   unshared blocks return to in-place writes.
+      #
+      # To turn this off, run:
+      #   holo docker configure [[ name ]] --set db_nocow=false
+      holo.btrfs.nocow: /config/Library/Application Support/Plex Media Server/Plug-in Support/Databases
+[% endif %]
