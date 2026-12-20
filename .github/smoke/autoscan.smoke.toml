@@ -1,0 +1,8 @@
+# Without config.yml, Autoscan waits and the healthcheck passes at once. With
+# it, the healthcheck passes only when the web server answers.
+[files]
+"config.yml" = """
+triggers:
+  sonarr:
+    - name: sonarr
+"""

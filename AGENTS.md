@@ -18,7 +18,7 @@ preferences. This repository holds no holo code.
 - `.github/workflows/release.yml`: checks, smoke-tests, and publishes a tag.
 - `.github/scripts/smoke.py` and `.github/smoke/<template>.toml`: smoke-test
   runner (using `holo docker templates render`) and flat per-template answers
-  (optional runner-only `[env]`/`timeout_seconds` go in
+  (optional runner-only `[env]`/`[files]`/`timeout_seconds` go in
   `.github/smoke/<template>.smoke.toml`). Keep these under `.github/` so they
   stay out of the release archive.
 

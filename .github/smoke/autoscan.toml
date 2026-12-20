@@ -1,0 +1,2 @@
+expose = "lan"
+media = "${SMOKE_TMP_DIR}/media"

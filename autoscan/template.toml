@@ -1,0 +1,19 @@
+description = "Autoscan, tells Plex, Emby or Jellyfin which folders changed"
+
+[[questions]]
+name = "expose"
+ask = "How do other apps reach Autoscan?"
+type = "choice"
+choices = [
+  { value = "stack", label = "Only from services in the same stack" },
+  { value = "lan", label = "Also from my LAN, on port 3030" },
+  { value = "tunnel_private", label = "Also from the internet, through the Cloudflare tunnel with an Access login, which stops webhooks" },
+  { value = "tunnel_public", label = "Also from the internet, through the Cloudflare tunnel without an Access login" },
+  { value = "caddy", label = "Also from the internet, through Caddy with HTTPS" },
+]
+
+[[questions]]
+name = "media"
+ask = "Which folder of the host holds your media?"
+type = "text"
+default = "/mnt"

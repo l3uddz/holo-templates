@@ -105,10 +105,11 @@ media = "${SMOKE_TMP_DIR}/media"
 ```
 
 Use `${SMOKE_TMP_DIR}` for temporary folders that the runner expands and cleans
-up. If a template also needs extra environment variables or a longer health
-timeout during smoke tests, keep those runner-only settings separate in
-`.github/smoke/<template>.smoke.toml` (with `[env]` and/or `timeout_seconds`),
-which is never passed to `holo`.
+up. If a template also needs extra environment variables, a longer health
+timeout or files in its data folder during smoke tests, keep those runner-only
+settings separate in `.github/smoke/<template>.smoke.toml` (with `[env]`,
+`timeout_seconds` and/or `[files]`), which is never passed to `holo`. Each key in
+`[files]` is a path in `HOLO_DATA_DIR/<service>`, and its value is the content.
 
 ## Look at the result
 
