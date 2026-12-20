@@ -42,6 +42,7 @@ class SmokeError(Exception):
 class SmokeConfig:
     env: dict[str, str]
     timeout_seconds: int
+    files: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -146,10 +147,10 @@ def load_smoke_config(repo_root: Path, template: str) -> SmokeConfig:
     """Load optional runner-only .github/smoke/<template>.smoke.toml settings."""
     path = repo_root / ".github" / "smoke" / f"{template}.smoke.toml"
     if not path.is_file():
-        return SmokeConfig(env={}, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
+        return SmokeConfig(env={}, timeout_seconds=DEFAULT_TIMEOUT_SECONDS, files={})
 
     parsed = load_toml_file(path)
-    unknown = set(parsed) - {"env", "timeout_seconds"}
+    unknown = set(parsed) - {"env", "timeout_seconds", "files"}
     if unknown:
         raise SmokeError(f"{path}: unknown top-level key(s): {', '.join(sorted(unknown))}")
 
@@ -159,11 +160,15 @@ def load_smoke_config(repo_root: Path, template: str) -> SmokeConfig:
     ):
         raise SmokeError(f"{path}: [env] must be a table of string values")
 
+    files = parsed.get("files", {})
+    if not isinstance(files, dict) or not all(isinstance(v, str) for v in files.values()):
+        raise SmokeError(f"{path}: [files] must be a table of string values")
+
     timeout = parsed.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
         raise SmokeError(f"{path}: timeout_seconds must be a positive integer")
 
-    return SmokeConfig(env=env, timeout_seconds=timeout)
+    return SmokeConfig(env=env, timeout_seconds=timeout, files=files)
 
 
 def expand_placeholder(text: str, tmp_dir: Path) -> str:
@@ -467,6 +472,10 @@ def run_smoke(holo_bin: str, repo_root: Path, template: str) -> None:
 
         env = build_compose_env(config, tmp_dir)
         images = prepare_bind_dirs(project, compose_file, env, tmp_dir)
+        for name, content in config.files.items():
+            file_path = tmp_dir / "data" / service_name / name
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(content)
 
         run_step(compose_cmd(project, compose_file, "pull"), env, "docker compose pull")
         started = True

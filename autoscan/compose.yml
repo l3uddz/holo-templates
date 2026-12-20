@@ -1,0 +1,119 @@
+# Autoscan, from the official image. Sonarr, Radarr, Lidarr and Readarr tell it
+# which folders changed, and it tells Plex, Emby or Jellyfin to scan them.
+#
+# Before the first `holo docker up`:
+#   1. Set uid, gid and timezone with `holo config set`. Autoscan runs as that
+#      user.
+[% if expose == "lan" %]
+#   2. Set lan_ip. Only that address of this host gets port 3030.
+[% elif expose == "caddy" %]
+#   2. Set public_domain, and set up Caddy: see the Caddy page of holo's docs.
+#      Autoscan gets the address https://[[ name ]].<public_domain>.
+[% elif expose == "tunnel_public" %]
+#   2. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Autoscan gets the address
+#      https://[[ name ]].<public_domain>.
+[% elif expose == "tunnel_private" %]
+#   2. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Autoscan gets the address
+#      https://[[ name ]].<public_domain>.
+#   3. In the Dockflare UI, make sure that the Access group for private routes
+#      exists and admits the right people. It is authenticated-default, unless
+#      you set dockflare_private_group. Without the group, Dockflare still
+#      publishes the route, and anyone can reach it.
+[% endif %]
+#
+# After the first `holo docker up`:
+#   - Create config.yml in the folder [[ name ]] of data_dir. Autoscan waits for
+#     this file, and then starts by itself. This example is for Sonarr and Plex:
+#
+#       authentication:
+#         username: <username>
+#         password: <password>
+#       triggers:
+#         sonarr:
+#           - name: sonarr
+#       targets:
+#         plex:
+#           - url: http://plex:32400
+#             token: <token>
+#
+#     For the other settings, see https://github.com/l3uddz/autoscan#readme.
+[% if expose == "stack" %]
+#     Without authentication, every service in the stack can start scans.
+[% elif expose == "lan" %]
+#     Without authentication, everyone on your LAN can start scans.
+[% elif expose == "tunnel_private" %]
+#     Without authentication, only the Cloudflare Access login protects the
+#     address above.
+[% else %]
+#     Do not leave out authentication. Without it, anyone on the internet can
+#     start scans.
+[% endif %]
+#   - The file holds passwords, so run `chmod 600` on it. The user from uid must
+#     own it.
+#   - In Sonarr, add a webhook in Settings > Connect, with the same username and
+#     password. In the same stack, its URL is
+#     http://[[ name ]]:3030/triggers/sonarr.
+[% if expose == "lan" %]
+#     From another host, use http://<lan_ip>:3030/triggers/sonarr.
+[% elif expose == "tunnel_private" %]
+#     The address on the internet is for the page /triggers/manual in your
+#     browser. Webhooks cannot pass the Cloudflare Access login.
+[% elif expose != "stack" %]
+#     From another host, use
+#     https://[[ name ]].<public_domain>/triggers/sonarr.
+[% endif %]
+#   - If you change config.yml later, run `holo docker restart [[ name ]]`.
+#
+# To connect a service in another stack, see the Networks page of holo's docs.
+#
+services:
+  "[[ name ]]":
+    image: "l3uddz/autoscan:latest"
+    container_name: "[[ name ]]"
+    restart: unless-stopped
+    user: "${HOLO_UID:?run holo config set uid <uid>}:${HOLO_GID:?run holo config set gid <gid>}"
+    environment:
+      TZ: "${HOLO_TIMEZONE:?run holo config set timezone <zone>}"
+[% if expose == "lan" %]
+    ports:
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:3030:3030"
+[% endif %]
+    volumes:
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]"
+        target: /config
+      # Your media has the same path in Autoscan as on the host, as in the Plex
+      # template. An app that sees another path needs a rewrite rule in
+      # config.yml. Autoscan reads this folder only for anchors and for the
+      # inotify trigger. With rslave, it also sees a drive that you mount below
+      # this folder later.
+      - type: bind
+        source: "[[ media ]]"
+        target: "[[ media ]]"
+        read_only: true
+        bind:
+          propagation: rslave
+    # The check reads the port from config.yml. It also passes while Autoscan
+    # waits for that file.
+    healthcheck:
+      test: ["CMD", "/app/autoscan", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    labels:
+[% if expose == "tunnel_private" %]
+      holo.ingress: private
+      holo.port: "3030"
+[% elif expose == "tunnel_public" %]
+      holo.ingress: public
+      holo.port: "3030"
+[% elif expose == "caddy" %]
+      holo.ingress: direct
+      holo.port: "3030"
+[% endif %]
+      # The logs, which Autoscan also writes to `holo docker logs`.
+      holo.backup.exclude: |
+        /activity*.log
