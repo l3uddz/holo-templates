@@ -1,0 +1,95 @@
+# Portainer Community Edition, from the official image. It manages the
+# containers of this host in your browser.
+#
+# Portainer has full access to Docker. Anyone who can log in to it can control
+# this host, as root can.
+#
+# Before the first `holo docker up`:
+#   1. Set uid and gid with `holo config set`. Portainer runs as that user.
+[% if expose == "lan" %]
+#   2. Set lan_ip. Only that address of this host gets port 9443.
+[% elif expose == "caddy" %]
+#   2. Set public_domain, and set up Caddy: see the Caddy page of holo's docs.
+#      Portainer gets the address https://[[ name ]].<public_domain>.
+#   3. Choose a strong password for the setup below. Anyone on the internet can
+#      open the login page, and only the login of Portainer protects this host.
+[% elif expose == "tunnel_public" %]
+#   2. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Portainer gets the address
+#      https://[[ name ]].<public_domain>.
+#   3. Choose a strong password for the setup below. Anyone on the internet can
+#      open the login page, and only the login of Portainer protects this host.
+[% else %]
+#   2. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Portainer gets the address
+#      https://[[ name ]].<public_domain>.
+#   3. In the Dockflare UI, make sure that the Access group for private routes
+#      exists and admits the right people. It is authenticated-default, unless
+#      you set dockflare_private_group. Without the group, Dockflare still
+#      publishes the route, and anyone can reach it.
+[% endif %]
+#
+# After the first `holo docker up`:
+[% if expose == "lan" %]
+#   - Open https://<lan_ip>:9443. Your browser warns you, because Portainer made
+#     the certificate itself.
+[% elif expose == "tunnel_private" %]
+#   - Open the address in a private browser window. Make sure that you get the
+#     Cloudflare Access login before the page of Portainer.
+[% endif %]
+#   - Get the value of setup_token from `holo docker logs [[ name ]]`. Then open
+#     Portainer, and create your user within 5 minutes of the start. After that,
+#     run `holo docker restart [[ name ]]`, and use the new token.
+#
+# If you already have a data folder of Portainer, you do not need the setup.
+# Stop the old Portainer, and put its data in the folder [[ name ]] of data_dir
+# before the first `holo docker up`. The user from uid must own the files.
+#
+# Change the services of holo with holo, not with Portainer. The next
+# `holo docker up` can undo a change that you make in Portainer.
+#
+services:
+  "[[ name ]]":
+    # The other images of Portainer have no program for the healthcheck below.
+    image: "portainer/portainer-ce:alpine"
+    container_name: "[[ name ]]"
+    restart: unless-stopped
+    user: "${HOLO_UID:?run holo config set uid <uid>}:${HOLO_GID:?run holo config set gid <gid>}"
+    # Portainer opens the Docker socket through the group of the socket, so it
+    # does not run as root.
+    group_add:
+      - "${HOLO_DOCKER_GID:?run holo config set docker_gid <gid>}"
+[% if expose == "lan" %]
+    # Port 8000 stays closed. Only Edge agents on other hosts need it.
+    ports:
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:9443:9443"
+[% endif %]
+    volumes:
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]"
+        target: /data
+      # Portainer manages Docker through this socket. It needs most of the
+      # Docker API, so a proxy that filters the calls would protect little.
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+    # The page answers without a login, also before and after the time for the
+    # setup. The first start after an update can change the database, and
+    # autoheal must not restart Portainer then.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:9000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+[% if expose != "lan" %]
+    labels:
+[% if expose == "tunnel_private" %]
+      holo.ingress: private
+[% elif expose == "tunnel_public" %]
+      holo.ingress: public
+[% else %]
+      holo.ingress: direct
+[% endif %]
+      holo.port: "9000"
+[% endif %]
