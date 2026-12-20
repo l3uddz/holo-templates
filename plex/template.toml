@@ -60,3 +60,9 @@ choices = [
   { value = "memory", label = "In memory, up to half of it" },
 ]
 default = "disk"
+
+[[questions]]
+name = "db_nocow"
+ask = "Disable btrfs copy-on-write for the Plex database folder (ignored on other filesystems)?"
+type = "yes-no"
+default = true
