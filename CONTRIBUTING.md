@@ -90,8 +90,9 @@ python3 .github/scripts/smoke.py run <template>
 
 The runner renders `compose.yml` with `holo docker templates render` (needs the
 holo release in `HOLO_VERSION` or later), sets `HOLO_LAN_IP=127.0.0.1`, a
-temporary `HOLO_DATA_DIR`, your UID/GID, and `UTC`, then pulls, starts, waits
-for `healthy`, and tears down with `docker compose down -v`.
+temporary `HOLO_DATA_DIR`, your UID/GID, the GID of `/var/run/docker.sock`, and
+`UTC`, then pulls, starts, waits for `healthy`, and tears down with
+`docker compose down -v`.
 
 If your template has a question without a default (such as `expose`) or mounts
 a host folder outside `HOLO_DATA_DIR`, put its flat top-level answers in

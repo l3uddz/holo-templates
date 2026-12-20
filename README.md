@@ -21,6 +21,7 @@ at its top hold the next steps.
 | --- | --- |
 | [`autoscan`](autoscan/compose.yml) | Autoscan, for services in the same stack, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 | [`plex`](plex/compose.yml) | Plex Media Server, on your LAN or through Caddy with HTTPS |
+| [`portainer`](portainer/compose.yml) | Portainer, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 | [`tautulli`](tautulli/compose.yml) | Tautulli, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 
 Plex blocks servers at the hosting provider Hetzner. A server there can be

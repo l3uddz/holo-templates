@@ -32,6 +32,7 @@ except ModuleNotFoundError:  # Python < 3.11
 DEFAULT_TIMEOUT_SECONDS = 300
 POLL_INTERVAL_SECONDS = 3
 SMOKE_TMP_PLACEHOLDER = "${SMOKE_TMP_DIR}"
+DOCKER_SOCKET = Path("/var/run/docker.sock")
 
 
 class SmokeError(Exception):
@@ -235,6 +236,9 @@ def build_compose_env(config: SmokeConfig, tmp_dir: Path) -> dict[str, str]:
             "SMOKE_TMP_DIR": str(tmp_dir),
         }
     )
+    # holo detects this GID on a real host. Only templates that mount the socket need it.
+    if DOCKER_SOCKET.exists():
+        env["HOLO_DOCKER_GID"] = str(DOCKER_SOCKET.stat().st_gid)
     for key, val in config.env.items():
         env[key] = expand_placeholder(val, tmp_dir)
     return env
