@@ -6,8 +6,21 @@
 #   - If you skipped the key, generate one for a NEW server only:
 #     openssl rand -base64 48 | holo env set SILO_SECRET_KEY
 #     Keep a copy off the host. A restored database needs the original key.
-[% if expose == "lan" or jellyfin %]
+[% if expose == "lan" or (jellyfin and jellyfin_expose == "lan") %]
 #   - Set lan_ip to the private address of this host.
+[% endif %]
+[% if jellyfin %]
+[% if jellyfin_expose == "direct" %]
+#   - Set public_ip to an IPv4 address assigned to this host. Port 8096
+#     serves plain HTTP. Docker can bypass ufw and firewalld. Use HTTPS
+#     through Caddy for streaming over the internet.
+[% elif jellyfin_expose == "tunnel" %]
+#   - Set public_domain and set up Dockflare and the Cloudflare tunnel.
+#     Check that your plan permits video streaming. Apps need a route
+#     without a Cloudflare Access login.
+[% elif jellyfin_expose == "caddy" and expose == "lan" %]
+#   - Set public_domain and set up Caddy for the Jellyfin address.
+[% endif %]
 [% endif %]
 [% if expose == "lan" %]
 #
@@ -17,6 +30,20 @@
 [% else %]
 #   - Set public_domain and set up Caddy. Keep https://[[ name ]].<public_domain>
 #     private until you have created the admin account.
+[% endif %]
+[% if jellyfin %]
+#
+# Silo sets the address for Jellyfin apps on startup. Create the admin
+# account before making either address public. Connect apps to:
+[% if jellyfin_expose == "lan" %]
+#   http://<lan_ip>:8096
+[% elif jellyfin_expose == "direct" %]
+#   http://<public_ip>:8096
+[% else %]
+#   https://[[ name ]]-jf.<public_domain>
+[% endif %]
+# The optional web player is separate, under Admin > Integrations >
+# Compatibility > Jellyfin.
 [% endif %]
 #
 # Add your libraries using the same paths as on the host. For optional S3
@@ -43,13 +70,25 @@ services:
 [% if expose == "caddy" %]
       SILO_PUBLIC_URL: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}"
 [% endif %]
-[% if expose == "lan" or jellyfin %]
+[% if jellyfin %]
+      SILO_JELLYFIN_ENABLED: "true"
+[% if jellyfin_expose == "lan" %]
+      SILO_JELLYFIN_PUBLIC_URL: "http://${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8096"
+[% elif jellyfin_expose == "direct" %]
+      SILO_JELLYFIN_PUBLIC_URL: "http://${HOLO_PUBLIC_IP:?run holo config set public_ip <address>}:8096"
+[% else %]
+      SILO_JELLYFIN_PUBLIC_URL: "https://[[ name ]]-jf.${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}"
+[% endif %]
+[% endif %]
+[% if expose == "lan" or (jellyfin and (jellyfin_expose == "lan" or jellyfin_expose == "direct")) %]
     ports:
 [% if expose == "lan" %]
       - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8090:8080"
 [% endif %]
-[% if jellyfin %]
+[% if jellyfin and jellyfin_expose == "lan" %]
       - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8096:8096"
+[% elif jellyfin and jellyfin_expose == "direct" %]
+      - "${HOLO_PUBLIC_IP:?run holo config set public_ip <address>}:8096:8096"
 [% endif %]
 [% endif %]
 [% if gpu %]
@@ -116,4 +155,27 @@ services:
 [% if meilisearch and meili_nocow %]
         /config/meilisearch
 [% endif %]
+[% endif %]
+[% if jellyfin and (jellyfin_expose == "caddy" or jellyfin_expose == "tunnel") %]
+
+  # holo gives each service one route. Forward the second hostname to Silo's
+  # Jellyfin listener over the stack network without opening a host port.
+  "[[ name ]]-jf":
+    image: "alpine/socat:latest"
+    restart: unless-stopped
+    user: "${HOLO_UID:?run holo config set uid <uid>}:${HOLO_GID:?run holo config set gid <gid>}"
+    command: ["TCP4-LISTEN:8096,reuseaddr,fork", "TCP4:[[ name ]]:8096"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8096/System/Ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20m
+    labels:
+[% if jellyfin_expose == "caddy" %]
+      holo.ingress: direct
+[% else %]
+      holo.ingress: public
+[% endif %]
+      holo.port: "8096"
 [% endif %]

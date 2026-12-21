@@ -22,13 +22,36 @@ at its top hold the next steps.
 | [`autoscan`](autoscan/compose.yml) | Autoscan, for services in the same stack, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 | [`plex`](plex/compose.yml) | Plex Media Server, on your LAN or through Caddy with HTTPS |
 | [`portainer`](portainer/compose.yml) | Portainer, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
-| [`silo`](silo/compose.yml) | Silo Media Server, on your LAN or through Caddy with HTTPS, with optional Meilisearch |
+| [`silo`](silo/compose.yml) | Silo Media Server on your LAN or through Caddy, with optional Meilisearch and a separate address for Jellyfin apps |
 | [`tautulli`](tautulli/compose.yml) | Tautulli, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 
 Plex blocks servers at the hosting provider Hetzner. A server there can be
 claimed, but Plex refuses to register it, so it does not show up in your apps.
 A Plex employee [confirmed this](https://forums.plex.tv/t/cant-publish-to-plex-tv/946849)
 in December 2026.
+
+### Jellyfin apps with Silo
+
+Choose **Enable Jellyfin app support in Silo?** to give apps their own
+address. The default is off. If you already opened port 8096 with this
+template, your existing answer keeps it on the LAN.
+
+| Access | Address for a service named `silo` | What to set up |
+| --- | --- | --- |
+| LAN (default when enabled) | `http://<lan_ip>:8096` | Set `lan_ip` to a private address. |
+| Caddy | `https://silo-jf.<public_domain>` | Set up Caddy and DNS for the second hostname. |
+| Tunnel | `https://silo-jf.<public_domain>` | Set up Dockflare and Cloudflare Tunnel. The public route skips the Access login. Check that your plan allows streaming. |
+| Direct | `http://<public_ip>:8096` | The host must own `public_ip`. This exposes unencrypted HTTP. Prefer Caddy for internet access. |
+
+Caddy and Tunnel use a small TCP forwarder called `<name>-jf` to reach
+Silo's port 8096. Keep that service name free. Silo sets the Jellyfin
+address and enables the listener when the container starts. The Jellyfin
+web player is optional.
+
+Turning the template option off removes the route. Silo remembers settings
+from the environment. To turn off the listener inside the stack too, open
+**Admin > Integrations > Compatibility > Jellyfin**, turn off **Allow
+Jellyfin apps to connect**, save and restart Silo.
 
 ## Change a template or add one
 
