@@ -7,21 +7,6 @@ type = "text"
 default = "latest"
 
 [[questions]]
-name = "expose"
-ask = "How do you want to reach Silo? Use the LAN until you create the admin account."
-type = "choice"
-choices = [
-  { value = "lan", label = "Only on my LAN, on port 8090" },
-  { value = "caddy", label = "From the internet, through Caddy with HTTPS" },
-]
-
-[[questions]]
-name = "jellyfin"
-ask = "Open port 8096 on your LAN for Jellyfin-compatible apps?"
-type = "yes-no"
-default = false
-
-[[questions]]
 name = "media"
 ask = "Which folder of the host holds your media?"
 type = "text"
@@ -32,6 +17,34 @@ name = "read_only"
 ask = "Mount your media read-only?"
 type = "yes-no"
 default = true
+
+[[questions]]
+name = "expose"
+ask = "How do you want to reach Silo? Use the LAN until you create the admin account."
+type = "choice"
+choices = [
+  { value = "lan", label = "Only on my LAN, on port 8090" },
+  { value = "caddy", label = "From the internet, through Caddy with HTTPS" },
+]
+
+[[questions]]
+name = "jellyfin"
+ask = "Enable Jellyfin app support in Silo?"
+type = "yes-no"
+default = false
+
+[[questions]]
+name = "jellyfin_expose"
+ask = "How should Jellyfin apps reach Silo?"
+type = "choice"
+choices = [
+  { value = "lan", label = "LAN only, on port 8096" },
+  { value = "caddy", label = "Caddy with HTTPS on a separate hostname" },
+  { value = "tunnel", label = "Cloudflare Tunnel on a separate hostname, without an Access login" },
+  { value = "direct", label = "Direct HTTP on public_ip port 8096, without encryption" },
+]
+default = "lan"
+when = { jellyfin = true }
 
 [[questions]]
 name = "gpu"

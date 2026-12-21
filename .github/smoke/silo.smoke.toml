@@ -1,2 +1,3 @@
 [env]
+HOLO_PUBLIC_DOMAIN = "example.com"
 SILO_SECRET_KEY = "smoke-test-only-never-use-this-key-for-a-real-silo-installation"

@@ -1,2 +1,4 @@
 expose = "lan"
+jellyfin = true
+jellyfin_expose = "caddy"
 media = "${SMOKE_TMP_DIR}/media"
