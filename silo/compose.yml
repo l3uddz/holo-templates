@@ -1,0 +1,119 @@
+# Silo Media Server, from the official pre-release image.
+#
+# Before the first `holo docker up`:
+#   - Set uid, gid and timezone with `holo config set`. Silo reads your
+#     media as that user. The image reserves UIDs 997, 998 and 999.
+#   - If you skipped the key, generate one for a NEW server only:
+#     openssl rand -base64 48 | holo env set SILO_SECRET_KEY
+#     Keep a copy off the host. A restored database needs the original key.
+[% if expose == "lan" or jellyfin %]
+#   - Set lan_ip to the private address of this host.
+[% endif %]
+[% if expose == "lan" %]
+#
+# After startup, open http://<lan_ip>:8090 and create the admin account.
+# For HTTPS later, set public_domain, set up Caddy and run
+# `holo docker configure [[ name ]] --set expose=caddy`, then `holo docker up`.
+[% else %]
+#   - Set public_domain and set up Caddy. Keep https://[[ name ]].<public_domain>
+#     private until you have created the admin account.
+[% endif %]
+#
+# Add your libraries using the same paths as on the host. For optional S3
+# artwork storage, set it up in Admin > Server > Storage before scanning.
+# holo backs up local artwork and uploads. Protect any S3 buckets separately.
+# Check Admin > Server > Backups if you add a private bucket. Silo can also
+# send its own database backups there.
+# Before upgrading, record the running build and take a holo backup. Use
+# that build's tag when restoring, as latest may change PostgreSQL versions.
+services:
+  "[[ name ]]":
+    image: "ghcr.io/silo-server/silo-server:[[ tag ]]"
+    container_name: "[[ name ]]"
+    restart: unless-stopped
+    # Silo drains requests before PostgreSQL shuts down.
+    stop_grace_period: 2m
+    environment:
+      TZ: "${HOLO_TIMEZONE:?run holo config set timezone <zone>}"
+      PUID: "${HOLO_UID:?run holo config set uid <uid>}"
+      PGID: "${HOLO_GID:?run holo config set gid <gid>}"
+      SECRET_KEY: "${SILO_SECRET_KEY:?run holo env set SILO_SECRET_KEY}"
+      ENABLE_REDIS: "true"
+      ENABLE_MEILISEARCH: "[[ meilisearch ]]"
+[% if expose == "caddy" %]
+      SILO_PUBLIC_URL: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}"
+[% endif %]
+[% if expose == "lan" or jellyfin %]
+    ports:
+[% if expose == "lan" %]
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8090:8080"
+[% endif %]
+[% if jellyfin %]
+      - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8096:8096"
+[% endif %]
+[% endif %]
+[% if gpu %]
+    devices:
+      - "/dev/dri:/dev/dri"
+[% endif %]
+    volumes:
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/config"
+        target: /config
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/download-artifacts"
+        target: /tmp/silo-download-artifacts
+[% if transcode == "disk" %]
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/transcode"
+        target: /tmp/silo-transcode
+[% endif %]
+      # With rslave, Silo sees drives mounted under your media folder later.
+[% if read_only %]
+      # A later mount can be writable until you restart the container.
+[% endif %]
+      - type: bind
+        source: "[[ media ]]"
+        target: "[[ media ]]"
+        read_only: [[ read_only ]]
+        bind:
+          propagation: rslave
+[% if transcode == "memory" %]
+    tmpfs:
+      - /tmp/silo-transcode
+[% endif %]
+    # Database migrations run before the web server answers.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20m
+    labels:
+[% if expose == "caddy" %]
+      holo.ingress: direct
+      holo.port: "8080"
+[% endif %]
+      # The image starts as root and runs each service as its own user.
+      holo.check.user: "false"
+      # Silo recreates these files. Keep PostgreSQL and all local assets.
+      holo.backup.exclude: |
+        /transcode/
+        /download-artifacts/
+        /config/redis/
+        /config/meilisearch/data/
+[% if db_nocow or (meilisearch and meili_nocow) %]
+      # On btrfs, +C reduces fragmentation from repeated writes but disables
+      # compression, data checksums and self-healing for these files. Snapshots
+      # still copy shared blocks on the first write. Other filesystems ignore it.
+      # For existing files, check the migration before running it:
+      #   holo system btrfs nocow [[ name ]] --dry-run
+      #   holo system btrfs nocow [[ name ]]
+      holo.btrfs.nocow: |
+[% if db_nocow %]
+        /config/postgres
+[% endif %]
+[% if meilisearch and meili_nocow %]
+        /config/meilisearch
+[% endif %]
+[% endif %]

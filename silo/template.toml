@@ -1,0 +1,75 @@
+description = "Silo Media Server with PostgreSQL, Redis and optional Meilisearch"
+
+[[questions]]
+name = "tag"
+ask = "Which Silo image tag? Use latest to follow main, or enter a build-N tag or full commit SHA."
+type = "text"
+default = "latest"
+
+[[questions]]
+name = "expose"
+ask = "How do you want to reach Silo? Use the LAN until you create the admin account."
+type = "choice"
+choices = [
+  { value = "lan", label = "Only on my LAN, on port 8090" },
+  { value = "caddy", label = "From the internet, through Caddy with HTTPS" },
+]
+
+[[questions]]
+name = "jellyfin"
+ask = "Open port 8096 on your LAN for Jellyfin-compatible apps?"
+type = "yes-no"
+default = false
+
+[[questions]]
+name = "media"
+ask = "Which folder of the host holds your media?"
+type = "text"
+default = "/mnt"
+
+[[questions]]
+name = "read_only"
+ask = "Mount your media read-only?"
+type = "yes-no"
+default = true
+
+[[questions]]
+name = "gpu"
+ask = "Use the Intel or AMD GPU of the host to convert video (/dev/dri)?"
+type = "yes-no"
+default = false
+
+[[questions]]
+name = "transcode"
+ask = "Where do temporary video files go?"
+type = "choice"
+choices = [
+  { value = "disk", label = "On disk, in the data folder" },
+  { value = "memory", label = "In memory, up to half of it" },
+]
+default = "disk"
+
+[[questions]]
+name = "db_nocow"
+ask = "Disable btrfs copy-on-write, compression and data checksums for PostgreSQL?"
+type = "yes-no"
+default = true
+
+[[questions]]
+name = "meilisearch"
+ask = "Use Meilisearch for title searches with partial words and typos?"
+type = "yes-no"
+default = true
+
+[[questions]]
+name = "meili_nocow"
+ask = "Disable btrfs copy-on-write, compression and data checksums for Meilisearch?"
+type = "yes-no"
+default = true
+when = { meilisearch = true }
+
+[[questions]]
+name = "SILO_SECRET_KEY"
+ask = "What is your Silo secret key? For a new server, generate one with openssl rand -base64 48."
+type = "variable"
+secret = true

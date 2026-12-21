@@ -1,0 +1,2 @@
+[env]
+SILO_SECRET_KEY = "smoke-test-only-never-use-this-key-for-a-real-silo-installation"
