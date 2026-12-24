@@ -30,6 +30,19 @@
 [% else %]
 #   - Set public_domain and set up Caddy. Keep https://[[ name ]].<public_domain>
 #     private until you have created the admin account.
+[% if expose == "caddy" and direct_connections %]
+#   - Allow inbound UDP [[ direct_udp_port ]] in any cloud firewall or router
+#     port forward (do not proxy UDP through Caddy). Docker can bypass ufw
+#     and firewalld. Behind carrier-grade NAT, IPv4 port forwarding is not
+#     possible and direct connections rely on hole punching.
+[% endif %]
+[% endif %]
+[% if expose == "caddy" and direct_connections %]
+#
+# Direct connections stream media for native Silo apps over UDP
+# [[ direct_udp_port ]]; sign-in, API and signaling stay on Caddy HTTPS.
+# After startup, open Admin > Server > Network Access, confirm "Enable
+# direct connections" is on, select "Run check" and review "NAT mapping".
 [% endif %]
 [% if jellyfin %]
 #
@@ -69,6 +82,9 @@ services:
       ENABLE_MEILISEARCH: "[[ meilisearch ]]"
 [% if expose == "caddy" %]
       SILO_PUBLIC_URL: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}"
+[% if direct_connections %]
+      SILO_NET_DIRECT_UDP_PORT: "[[ direct_udp_port ]]"
+[% endif %]
 [% endif %]
 [% if jellyfin %]
       SILO_JELLYFIN_ENABLED: "true"
@@ -80,10 +96,15 @@ services:
       SILO_JELLYFIN_PUBLIC_URL: "https://[[ name ]]-jf.${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}"
 [% endif %]
 [% endif %]
-[% if expose == "lan" or (jellyfin and (jellyfin_expose == "lan" or jellyfin_expose == "direct")) %]
+[% if expose == "lan" or (expose == "caddy" and direct_connections) or (jellyfin and (jellyfin_expose == "lan" or jellyfin_expose == "direct")) %]
     ports:
 [% if expose == "lan" %]
       - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8090:8080"
+[% endif %]
+[% if expose == "caddy" and direct_connections %]
+      # Direct connections for native Silo apps. Host and container ports must
+      # match because Silo advertises the port it binds.
+      - "[[ direct_udp_port ]]:[[ direct_udp_port ]]/udp"
 [% endif %]
 [% if jellyfin and jellyfin_expose == "lan" %]
       - "${HOLO_LAN_IP:?run holo config set lan_ip <address>}:8096:8096"

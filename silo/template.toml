@@ -28,6 +28,20 @@ choices = [
 ]
 
 [[questions]]
+name = "direct_connections"
+ask = "Open a UDP port for direct connections from native Silo apps?"
+type = "yes-no"
+default = false
+when = { expose = "caddy" }
+
+[[questions]]
+name = "direct_udp_port"
+ask = "Which UDP port for direct connections? Host and container ports must match."
+type = "text"
+default = "8094"
+when = { expose = "caddy", direct_connections = true }
+
+[[questions]]
 name = "jellyfin"
 ask = "Enable Jellyfin app support in Silo?"
 type = "yes-no"

@@ -22,7 +22,7 @@ at its top hold the next steps.
 | [`autoscan`](autoscan/compose.yml) | Autoscan, for services in the same stack, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 | [`plex`](plex/compose.yml) | Plex Media Server, on your LAN or through Caddy with HTTPS |
 | [`portainer`](portainer/compose.yml) | Portainer, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
-| [`silo`](silo/compose.yml) | Silo Media Server on your LAN or through Caddy, with optional Meilisearch and a separate address for Jellyfin apps |
+| [`silo`](silo/compose.yml) | Silo Media Server on your LAN or through Caddy, with optional direct UDP connections, Meilisearch and a separate address for Jellyfin apps |
 | [`tautulli`](tautulli/compose.yml) | Tautulli, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 
 Plex blocks servers at the hosting provider Hetzner. A server there can be
@@ -52,6 +52,32 @@ Turning the template option off removes the route. Silo remembers settings
 from the environment. To turn off the listener inside the stack too, open
 **Admin > Integrations > Compatibility > Jellyfin**, turn off **Allow
 Jellyfin apps to connect**, save and restart Silo.
+
+### Direct connections with Silo
+
+When Silo is exposed through Caddy, choose **Open a UDP port for direct
+connections from native Silo apps?** to publish a UDP port straight to the
+Silo container (default `8094`). The default is off so existing services do
+not open a new port on `holo update`.
+
+Sign-in, API calls and signaling (`/api/v2/direct-connections/signal` over
+WebSocket) stay on Caddy HTTPS. Only native Silo app media streams use the
+UDP port; Jellyfin-compatible apps do not. Host and container ports must
+match because Silo advertises the port it binds, so choosing another port
+sets both `SILO_NET_DIRECT_UDP_PORT` and the mapping. See
+[Silo's Docker reference](https://siloserver.org/docs/docker#direct-connection-port)
+for the optional `SILO_NET_DIRECT_*` tuning variables.
+
+Allow inbound UDP on that port in any cloud firewall or router port
+forward, and do not proxy it through Caddy. Behind carrier-grade NAT, IPv4
+port forwarding is not possible and direct connections rely on hole
+punching. If UDP fails, apps fall back to Caddy HTTPS.
+
+After starting or reconfiguring Silo, open **Admin > Server > Network
+Access**, confirm **Enable direct connections** is on, select **Run check**
+and review **NAT mapping**. Turning the template option off removes the
+host UDP port; to stop the listener inside Silo too (on by default in
+current builds), turn **Enable direct connections** off on that same page.
 
 ## Change a template or add one
 
