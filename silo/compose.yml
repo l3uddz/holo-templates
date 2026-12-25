@@ -35,6 +35,10 @@
 #     port forward (do not proxy UDP through Caddy). Docker can bypass ufw
 #     and firewalld. Behind carrier-grade NAT, IPv4 port forwarding is not
 #     possible and direct connections rely on hole punching.
+#   - Silo asks for 7 MiB UDP socket buffers. On the host, check that both
+#     limits are at least 7340032, and raise them if they are lower:
+#     sysctl net.core.rmem_max net.core.wmem_max
+#     https://l3uddz.github.io/holo/host-setup.html#network-buffers-for-tcp-and-quic
 [% endif %]
 [% endif %]
 [% if expose == "caddy" and direct_connections %]
@@ -43,6 +47,8 @@
 # [[ direct_udp_port ]]; sign-in, API and signaling stay on Caddy HTTPS.
 # After startup, open Admin > Server > Network Access, confirm "Enable
 # direct connections" is on, select "Run check" and review "NAT mapping".
+# In the Silo log, socket_receive_buffer and socket_send_buffer show
+# state=on at full size, or state=capped if a host limit is too low.
 [% endif %]
 [% if jellyfin %]
 #
