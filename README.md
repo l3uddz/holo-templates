@@ -53,6 +53,29 @@ from the environment. To turn off the listener inside the stack too, open
 **Admin > Integrations > Compatibility > Jellyfin**, turn off **Allow
 Jellyfin apps to connect**, save and restart Silo.
 
+### Database memory with Silo
+
+Silo sizes its PostgreSQL from the memory of the host, but stops at a cache
+of 512 MB. That suits most libraries. If the database has grown to several
+GB and the host has memory to spare, choose a larger amount for **How much
+memory should Silo plan for PostgreSQL?**. To see the size of the database:
+
+```sh
+docker exec -u silo silo psql -h /run/postgresql -d silo -c "SELECT pg_size_pretty(pg_database_size('silo'))"
+```
+
+Choose less than the host has free. PostgreSQL keeps the cache for itself,
+and queries can use more on top. To go back, choose **Automatic**.
+
+After a change on an existing server, run `holo docker up`, wait until Silo
+is healthy, and then run `holo docker restart <name>`. Silo saves the new
+cache size at the first start, and PostgreSQL uses it from the second. Both
+steps interrupt playback and running tasks. To check the result:
+
+```sh
+docker exec -u silo silo psql -h /run/postgresql -d silo -c "SHOW shared_buffers"
+```
+
 ### Direct connections with Silo
 
 When Silo is exposed through Caddy, choose **Open a UDP port for direct
