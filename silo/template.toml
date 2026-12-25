@@ -83,6 +83,18 @@ type = "yes-no"
 default = true
 
 [[questions]]
+name = "db_memory"
+ask = "How much memory should Silo plan for PostgreSQL? A quarter of it becomes the database cache."
+type = "choice"
+choices = [
+  { value = "auto", label = "Automatic, with a cache of up to 512 MB" },
+  { value = "4GB", label = "4 GB, with a 1 GB cache" },
+  { value = "8GB", label = "8 GB, with a 2 GB cache" },
+  { value = "16GB", label = "16 GB, with a 4 GB cache, for a database of several GB" },
+]
+default = "auto"
+
+[[questions]]
 name = "meilisearch"
 ask = "Use Meilisearch for title searches with partial words and typos?"
 type = "yes-no"

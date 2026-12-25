@@ -86,6 +86,12 @@ services:
       SECRET_KEY: "${SILO_SECRET_KEY:?run holo env set SILO_SECRET_KEY}"
       ENABLE_REDIS: "true"
       ENABLE_MEILISEARCH: "[[ meilisearch ]]"
+[% if db_memory != "auto" %]
+      # The memory that Silo sizes PostgreSQL for. It is not a limit. A quarter
+      # of it becomes the database cache (shared_buffers). On an existing
+      # server, a change needs a second restart to take effect.
+      POSTGRES_TUNE_MEMORY: "[[ db_memory ]]"
+[% endif %]
 [% if expose == "caddy" %]
       SILO_PUBLIC_URL: "https://[[ name ]].${HOLO_PUBLIC_DOMAIN:?run holo config set public_domain <domain>}"
 [% if direct_connections %]
