@@ -1,0 +1,106 @@
+# Home Assistant, from the official image. It controls the devices in your
+# home, and AI apps can use it through its MCP server.
+#
+# It uses the network of the host, so that it can find devices on your LAN and
+# wake them. Port 8123 is then open on every address of this host, also on a
+# Tailscale address. Use this only on a host in your home, and do not forward
+# port 8123 in your router.
+#
+# Before the first `holo docker up`:
+#   1. Set timezone with `holo config set`.
+#   2. If this host has a firewall, allow TCP 8123 from your LAN. To find
+#      devices, also allow UDP 5353 (mDNS) and UDP 1900 (SSDP) from your LAN.
+[% if expose != "lan" %]
+#   3. Set lan_ip to the IPv4 address of this host on your LAN. The route sends
+#      requests to that address. The firewall must also allow TCP 8123 from the
+#      Docker network in the last step below.
+[% if expose == "caddy" %]
+#   4. Set public_domain, and set up Caddy: see the Caddy page of holo's docs.
+#      Home Assistant gets the address https://[[ name ]].<public_domain>.
+[% else %]
+#   4. Set public_domain, and set up the tunnel: see the Dockflare page of
+#      holo's docs. Home Assistant gets the address
+#      https://[[ name ]].<public_domain>.
+[% endif %]
+[% if expose == "tunnel_private" %]
+#   5. In the Dockflare UI, make sure that the Access group for private routes
+#      exists and admits the right people. It is authenticated-default, unless
+#      you set dockflare_private_group. Without the group, Dockflare still
+#      publishes the route, and anyone can reach it.
+#      AI apps in the cloud cannot pass this login without a Cloudflare MCP
+#      portal. The README of holo-templates has the steps.
+[% endif %]
+[% endif %]
+#
+# After the first `holo docker up`:
+#   - Open http://<lan_ip>:8123 at once, and create your user. The first person
+#     who opens the page becomes the owner. Choose a strong password.
+[% if expose != "lan" %]
+#   - The public address answers "400: Bad Request" until Home Assistant trusts
+#     the proxy. Show the Docker network that the requests come from:
+[% if expose == "caddy" %]
+#       docker network inspect holo_caddy_egress --format '{{(index .IPAM.Config 0).Subnet}}'
+#     If your Caddy service has another name than caddy, use that name.
+[% else %]
+#       docker network inspect holo_dockflare_egress --format '{{(index .IPAM.Config 0).Subnet}}'
+#     If your Dockflare service has another name than dockflare, use that name.
+[% endif %]
+#     In Settings > System > Network > HTTP server, turn on "Trust
+#     X-Forwarded-For", add that subnet to "Trusted proxies" and save. Home
+#     Assistant restarts. Confirm the change within 5 minutes.
+[% endif %]
+[% if expose == "tunnel_private" %]
+#   - Open the address in a private browser window. Make sure that you get the
+#     Cloudflare Access login before the login of Home Assistant.
+[% endif %]
+#   - In Settings > System > Network > Home Assistant URL, set "Local network"
+#     to http://<lan_ip>:8123. Home Assistant gives this address to devices on your
+#     LAN that call it back, such as speakers and webhooks. They connect to this
+#     host directly, not through a route from the internet.
+#   - To connect an AI app, see "Home Assistant with AI apps" in the README of
+#     holo-templates.
+#
+# Custom components, such as HACS, go in the folder
+# [[ name ]]/config/custom_components of data_dir. They survive updates.
+#
+services:
+  "[[ name ]]":
+    image: "ghcr.io/home-assistant/home-assistant:stable"
+    container_name: "[[ name ]]"
+    restart: unless-stopped
+    # Home Assistant can need longer than the 10 seconds of Docker to close its
+    # database.
+    stop_grace_period: 1m
+    # mDNS, SSDP and Wake-on-LAN use multicast and broadcast, which do not pass
+    # a Docker network. The container does not run as privileged, because
+    # devices on the network do not need it.
+    network_mode: host
+    environment:
+      TZ: "${HOLO_TIMEZONE:?run holo config set timezone <zone>}"
+    volumes:
+      - type: bind
+        source: "${HOLO_DATA_DIR}/[[ name ]]/config"
+        target: /config
+    # The page answers without a login. The first start after an update can
+    # change a large database, and autoheal must not restart Home Assistant
+    # then. If you change the port, the listen addresses or the certificate in
+    # Home Assistant, also change this check in compose.local.yml.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "5", "-o", "/dev/null", "http://127.0.0.1:8123/manifest.json"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15m
+    labels:
+[% if expose == "tunnel_private" %]
+      holo.ingress: private
+      holo.port: "8123"
+[% elif expose == "tunnel_public" %]
+      holo.ingress: public
+      holo.port: "8123"
+[% elif expose == "caddy" %]
+      holo.ingress: direct
+      holo.port: "8123"
+[% endif %]
+      # The image supports only root.
+      holo.check.user: "false"
