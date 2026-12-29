@@ -20,6 +20,7 @@ at its top hold the next steps.
 | Name | App |
 | --- | --- |
 | [`autoscan`](autoscan/compose.yml) | Autoscan, for services in the same stack, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
+| [`home-assistant`](home-assistant/compose.yml) | Home Assistant, on your LAN, and also through a Cloudflare tunnel or through Caddy with HTTPS |
 | [`plex`](plex/compose.yml) | Plex Media Server, on your LAN or through Caddy with HTTPS |
 | [`portainer`](portainer/compose.yml) | Portainer, on your LAN, through a Cloudflare tunnel, or through Caddy with HTTPS |
 | [`silo`](silo/compose.yml) | Silo Media Server on your LAN or through Caddy, with optional direct UDP connections, Meilisearch and a separate address for Jellyfin apps |
@@ -29,6 +30,210 @@ Plex blocks servers at the hosting provider Hetzner. A server there can be
 claimed, but Plex refuses to register it, so it does not show up in your apps.
 A Plex employee [confirmed this](https://forums.plex.tv/t/cant-publish-to-plex-tv/946849)
 in December 2026.
+
+### Home Assistant with AI apps
+
+Home Assistant has an MCP server, so an AI app can control your devices. Give
+the app its own user, and let it see only what it needs:
+
+1. In **Settings > System > AI**, enable **Model Context Protocol**.
+2. In **Settings > People > Users**, add a user for the app. Do not make it an
+   administrator, and leave **Local access only** off. Home Assistant does not
+   count Tailscale addresses as local.
+3. Log in as that user. In its profile, under **Security**, create a
+   long-lived access token.
+4. In **Settings > Voice assistants > Expose**, choose what the app can use.
+   Home Assistant exposes media players, lights and more by default, but no
+   scripts.
+5. Give the app one of the addresses below, and the HTTP header
+   `Authorization: Bearer <token>`.
+
+Use `/api/mcp/assist`. It offers only the entities that you expose. The main
+address `/api/mcp` offers every tool by default, needs an administrator, and
+can change Home Assistant itself.
+
+| The app runs | `expose` | Address for a service named `home-assistant` |
+| --- | --- | --- |
+| On your LAN | any | `http://<lan_ip>:8123/api/mcp/assist` |
+| On your tailnet, such as Grok Bot or Muse with their Tailscale connectors | any | `http://<host>.<tailnet>.ts.net:8123/api/mcp/assist` |
+| In the cloud, and can send a header | `caddy` or `tunnel_public` | `https://home-assistant.<public_domain>/api/mcp/assist` |
+| In the cloud, and signs in with OAuth | `tunnel_private` | The address of [your portal](#one-sign-in-for-ai-apps-in-the-cloud) |
+
+- For the tailnet address, Tailscale must run on the host itself. Tailscale
+  encrypts the connection, so it needs no HTTPS. If you use `tailscale serve`
+  instead, add `127.0.0.1` to **Trusted proxies** in Home Assistant.
+- `caddy` and `tunnel_public` also put the login page of Home Assistant on the
+  internet. Use strong passwords, and turn on multi-factor authentication for
+  each administrator.
+- `tunnel_private` puts a Cloudflare Access login in front of every address,
+  also the MCP server. Your LAN and tailnet still reach port 8123 without that
+  login. An app in the cloud needs a portal.
+
+#### One sign-in for AI apps in the cloud
+
+Apps such as ChatGPT, Claude, Gemini, Grok and Muse add an MCP server by its
+address, and sign in with OAuth. A [Cloudflare MCP server portal][portal] gives
+them one address for all your MCP servers, behind the same login as your
+private routes. The apps never get the token of Home Assistant, because the
+portal adds it. You need `tunnel_private`.
+
+1. In Cloudflare Zero Trust, create an Access
+   [service token][service-token] for the portal.
+2. Add a self-hosted Access application for
+   `home-assistant.<public_domain>` with the path `api/mcp`. Give it one
+   policy, with the action **Service Auth**, that admits only that service
+   token. Access uses the most specific path, so the rest of Home Assistant
+   keeps the login that Dockflare manages.
+3. In **Access controls > MCP Portals**, add an MCP server with the address
+   `https://home-assistant.<public_domain>/api/mcp/assist`. Add an Allow
+   policy for yourself. Choose authentication with
+   [custom headers][portal-headers], and set these three:
+   - `CF-Access-Client-Id` and `CF-Access-Client-Secret`, from step 1
+   - `Authorization`, with the value `Bearer <token>`
+4. Add a portal with that server, and an Allow policy that admits only you.
+   Everyone that this policy admits can control your home.
+5. In the advanced settings of the portal, make sure that **Managed OAuth** is
+   on. Add the callback of each app that you use to **Allowed redirect URIs**:
+
+   | App | Callback |
+   | --- | --- |
+   | ChatGPT | `https://chatgpt.com/connector_platform_oauth_redirect` |
+   | Claude | `https://claude.ai/api/mcp/auth_callback` |
+   | Gemini | The six addresses in [Google's guide][gemini-oauth] |
+   | Grok | `https://grok.com/connectors-oauth-exchange-code/` |
+   | Grok Bot | `https://www.cursor.com/agents/mcp/oauth/callback`, `https://www.cursor.com/bot/mcp/oauth/callback` and `cursor://anysphere.cursor-mcp/oauth/callback` |
+   | Muse | `https://muse.ai/api/hatch/oauth/callback` and `https://agent.meta.ai/api/hatch/oauth/callback` |
+
+   Apps change these addresses. If a sign-in fails, compare the `redirect_uri`
+   in the address bar with this list.
+6. Give each app the address `https://<portal>/mcp`. In Muse, ask for it in a
+   chat, and tell Muse to use its built-in connector feature with OAuth.
+
+For another MCP server, repeat steps 2 to 4 and add it to the same portal. The
+apps keep their address and their sign-in. Do not turn on **Managed OAuth** on
+an application that Dockflare created. Dockflare replaces the settings of that
+application when it updates it.
+
+[portal]: https://developers.cloudflare.com/cloudflare-one/access-controls/ai-controls/mcp-portals/
+[portal-headers]: https://developers.cloudflare.com/cloudflare-one/access-controls/ai-controls/mcp-portals/#bearer-authentication-credentials
+[service-token]: https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/
+[gemini-oauth]: https://developers.google.com/connected-apps/mcp/oauth
+
+#### Switch inputs and open apps
+
+`/api/mcp/assist` can turn a TV on or off, and change its volume and playback.
+It has no tool to choose an input or open an app. Add two scripts for that, and
+expose both. Each exposed script becomes a tool, and its fields become the
+options of that tool. So the app can combine them: "switch the bedroom TV to
+the Shield, and open Silo on it".
+
+Home Assistant does not tell the app which inputs and apps exist. So list yours
+in the `options`. Create each script in **Settings > Automations & scenes >
+Scripts**, choose **Edit in YAML**, and change the names.
+
+```yaml
+alias: Switch TV input
+description: Turns on a TV and switches it to the input of a connected device.
+fields:
+  tv:
+    name: The TV
+    required: true
+    selector:
+      select:
+        options: [Bedroom TV, Living room TV]
+  input:
+    name: The device to show on the TV
+    required: true
+    selector:
+      select:
+        options: [Shield, Apple TV]
+variables:
+  tvs:
+    Bedroom TV:
+      entity: media_player.bedroom_tv
+      inputs: { Shield: HDMI 1 }
+    Living room TV:
+      entity: media_player.living_room_tv
+      inputs: { Shield: HDMI 1, Apple TV: HDMI 2 }
+sequence:
+  - if: "{{ input not in tvs[tv].inputs }}"
+    then:
+      - variables:
+          result: { error: "{{ input }} is not connected to {{ tv }}" }
+      - stop: The input does not exist
+        response_variable: result
+  - if: "{{ states(tvs[tv].entity) in ['off', 'standby'] }}"
+    then:
+      - action: media_player.turn_on
+        target:
+          entity_id: "{{ tvs[tv].entity }}"
+      - wait_template: "{{ states(tvs[tv].entity) not in ['off', 'standby', 'unavailable'] }}"
+        timeout: "00:00:30"
+      - if: "{{ not wait.completed }}"
+        then:
+          - variables:
+              result: { error: "{{ tv }} did not turn on" }
+          - stop: The TV did not turn on
+            response_variable: result
+  - action: media_player.select_source
+    target:
+      entity_id: "{{ tvs[tv].entity }}"
+    data:
+      source: "{{ tvs[tv].inputs[input] }}"
+```
+
+```yaml
+alias: Open app
+description: Opens an app on a TV or a streaming device.
+fields:
+  device:
+    name: The TV or streaming device
+    required: true
+    selector:
+      select:
+        options: [Bedroom Shield, Living room Apple TV]
+  app:
+    name: The app
+    required: true
+    selector:
+      select:
+        options: [Silo, YouTube]
+variables:
+  devices:
+    Bedroom Shield: remote.bedroom_shield
+    Living room Apple TV: media_player.living_room_apple_tv
+sequence:
+  - if: "{{ devices[device].startswith('remote.') }}"
+    then:
+      - action: remote.turn_on
+        target:
+          entity_id: "{{ devices[device] }}"
+        data:
+          activity: "{{ app }}"
+    else:
+      - action: media_player.select_source
+        target:
+          entity_id: "{{ devices[device] }}"
+        data:
+          source: "{{ app }}"
+```
+
+- The `source_list` attribute of a media player holds the exact names of its
+  inputs and apps. Use those names. LG, Samsung, Roku and Apple TV list their
+  apps there.
+- For Android TV, such as a Shield, use the `remote` entity of the **Android TV
+  Remote** integration. In the options of that integration, add each app with
+  its package name and the name that you use in the script. To find the package
+  name, open the app, and read the `current_activity` attribute of the remote.
+- An LG TV turns on only after you add an automation: the trigger **TV turn on
+  requested**, with the action **Send magic packet** of the **Wake on LAN**
+  integration. Allow Wake-on-LAN in the settings of the TV too.
+
+#### Devices that Home Assistant does not find
+
+Discovery and Wake-on-LAN reach only the network of the host. For a device on
+another VLAN, add its integration by IP address, and set `broadcast_address`
+in **Send magic packet**. Your router must allow both.
 
 ### Jellyfin apps with Silo
 

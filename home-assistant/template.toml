@@ -1,0 +1,12 @@
+description = "Home Assistant, to control the devices in your home, also from AI apps"
+
+[[questions]]
+name = "expose"
+ask = "How do you want to reach Home Assistant?"
+type = "choice"
+choices = [
+  { value = "lan", label = "Only on my LAN (and my VPN, such as Tailscale), on port 8123" },
+  { value = "tunnel_private", label = "Also from the internet, through the Cloudflare tunnel with an Access login" },
+  { value = "tunnel_public", label = "Also from the internet, through the Cloudflare tunnel without an Access login" },
+  { value = "caddy", label = "Also from the internet, through Caddy with HTTPS" },
+]
