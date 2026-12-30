@@ -2,7 +2,7 @@ description = "Silo Media Server with PostgreSQL, Redis and optional Meilisearch
 
 [[questions]]
 name = "tag"
-ask = "Which Silo image tag? Use latest to follow main, or enter a build-N tag or full commit SHA."
+ask = "Which Silo image tag? Use latest for releases, dev for every new build, or a version such as 0.24.1 to stay on it."
 type = "text"
 default = "latest"
 

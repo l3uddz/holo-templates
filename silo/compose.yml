@@ -1,4 +1,4 @@
-# Silo Media Server, from the official pre-release image.
+# Silo Media Server, from the official image. Silo is still before 1.0.
 #
 # Before the first `holo docker up`:
 #   - Set uid, gid and timezone with `holo config set`. Silo reads your
@@ -49,6 +49,12 @@
 # direct connections" is on, select "Run check" and review "NAT mapping".
 # In the Silo log, socket_receive_buffer and socket_send_buffer show
 # state=on at full size, or state=capped if a host limit is too low.
+[% else %]
+#
+# Silo turns on direct connections for its native apps by default, also
+# without an open UDP port. It then gives the public address of this host to
+# the apps of signed-in users. If a proxy or tunnel must hide that address,
+# turn off "Enable direct connections" in Admin > Server > Network Access.
 [% endif %]
 [% if jellyfin %]
 #
@@ -70,8 +76,11 @@
 # holo backs up local artwork and uploads. Protect any S3 buckets separately.
 # Check Admin > Server > Backups if you add a private bucket. Silo can also
 # send its own database backups there.
-# Before upgrading, record the running build and take a holo backup. Use
-# that build's tag when restoring, as latest may change PostgreSQL versions.
+#
+# The tag latest follows the releases of Silo, and dev follows every build.
+# Before upgrading, read https://github.com/Silo-Server/silo-server/releases,
+# record the running version and take a holo backup. Silo cannot downgrade
+# its database. To go back, restore that backup and use that version's tag.
 services:
   "[[ name ]]":
     image: "ghcr.io/silo-server/silo-server:[[ tag ]]"
