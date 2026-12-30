@@ -235,6 +235,41 @@ Discovery and Wake-on-LAN reach only the network of the host. For a device on
 another VLAN, add its integration by IP address, and set `broadcast_address`
 in **Send magic packet**. Your router must allow both.
 
+### Silo versions and updates
+
+Since version 0.24.0, Silo has releases. The answer to **Which Silo image
+tag?** decides what `holo docker up` pulls:
+
+| Tag | What you get |
+| --- | --- |
+| `latest` (default) | The newest release. Before 0.24.0, this was every build. |
+| `dev` | Every build. |
+| `0.24` | The newest release of the 0.24 line. |
+| `0.24.1` or `build-4039` | Only that release or build. |
+
+To change the tag, run `holo docker configure <name> --set tag=dev`, and then
+`holo docker up`.
+
+Silo cannot downgrade its database, so prepare each upgrade:
+
+1. Read the [release notes](https://github.com/Silo-Server/silo-server/releases).
+2. Record the tag of the image that runs now:
+
+   ```sh
+   docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' <name>
+   ```
+
+3. Run `holo backup create <name>`. To go back later, set the recorded tag and
+   restore this backup.
+
+Silo also copies its database before it changes the format, and does not start
+if that copy fails. Leave free space for it in the data folder.
+
+To go from `dev` or a `build-N` tag to `latest`, wait for a release that
+includes your build. Silo does not stop you from starting an older image on a
+newer database, and parts of it can then fail. Silo's docs show
+[how to check](https://siloserver.org/docs/updates#switch-between-releases-and-dev-builds).
+
 ### Jellyfin apps with Silo
 
 Choose **Enable Jellyfin app support in Silo?** to give apps their own
@@ -303,9 +338,14 @@ punching. If UDP fails, apps fall back to Caddy HTTPS.
 
 After starting or reconfiguring Silo, open **Admin > Server > Network
 Access**, confirm **Enable direct connections** is on, select **Run check**
-and review **NAT mapping**. Turning the template option off removes the
-host UDP port; to stop the listener inside Silo too (on by default in
-current builds), turn **Enable direct connections** off on that same page.
+and review **NAT mapping**.
+
+Silo turns on direct connections by default, also on your LAN and without the
+template option. It then asks the STUN servers of Cloudflare and Google for
+the public address of the host, and gives that address to the apps of
+signed-in users. The template option controls only the host UDP port. If a
+proxy or tunnel must hide the address, turn **Enable direct connections** off
+on that same page.
 
 ## Change a template or add one
 
